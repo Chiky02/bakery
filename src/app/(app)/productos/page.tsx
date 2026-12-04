@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { CatalogImporter } from "@/components/app/catalog-importer";
 import { EyeOff, Eye, Pencil, Trash2, Cake } from "lucide-react";
 
 const PAGE_SIZE = 20;
@@ -387,11 +388,20 @@ export default function ProductosPage() {
             Catálogo de venta: crea en un apartado y consulta con filtros en otro
           </p>
         </div>
-        {tab === "listado" && canCreate && (
-          <Button type="button" onClick={() => goCrear(true)}>
-            Nuevo producto
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {(canCreate || canCategorias) && (
+            <CatalogImporter
+              kind="venta"
+              canImportCategories={canCategorias}
+              onImported={() => void load()}
+            />
+          )}
+          {tab === "listado" && canCreate && (
+            <Button type="button" onClick={() => goCrear(true)}>
+              Nuevo producto
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="flex gap-2 border-b border-stone-200 pb-px">

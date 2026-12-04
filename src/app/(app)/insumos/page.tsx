@@ -9,12 +9,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { CatalogImporter } from "@/components/app/catalog-importer";
 
 export default function InsumosPage() {
   const { panaderiaId } = useBakeryId();
   const { permisos, rol } = useBakery();
   const canList = hasPermiso("insumos", permisos, rol);
   const canCreate = hasPermiso("insumos_crear", permisos, rol);
+  const canCategorias = hasPermiso("productos_categorias", permisos, rol);
   const canAdjustStock = hasPermiso("inventario_ajustar", permisos, rol);
   const [items, setItems] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
@@ -116,11 +118,20 @@ export default function InsumosPage() {
             suman stock automáticamente.
           </p>
         </div>
-        {tab === "listado" && canCreate && (
-          <Button type="button" onClick={() => setTab("crear")}>
-            Nuevo insumo
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {(canCreate || canCategorias) && (
+            <CatalogImporter
+              kind="materia_prima"
+              canImportCategories={canCategorias}
+              onImported={() => void load()}
+            />
+          )}
+          {tab === "listado" && canCreate && (
+            <Button type="button" onClick={() => setTab("crear")}>
+              Nuevo insumo
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="flex gap-2 border-b border-stone-200 pb-px">
