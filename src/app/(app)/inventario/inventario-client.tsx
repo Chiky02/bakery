@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useBakery, useBakeryId } from "@/lib/use-bakery-id";
 import { hasPermiso } from "@/lib/permissions";
@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+
+const LOTES_PAGE_SIZE = 20;
 
 type Lote = {
   id: string;
@@ -60,6 +62,8 @@ export function InventarioClient({
   const [loteAjusteId, setLoteAjusteId] = useState<string | null>(null);
   const [loteAjusteQty, setLoteAjusteQty] = useState("");
   const [loteAjusteNotas, setLoteAjusteNotas] = useState("");
+  const hoyMs = useMemo(() => new Date().setHours(0, 0, 0, 0), []);
+  const [lotesPage, setLotesPage] = useState(1);
 
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -73,6 +77,25 @@ export function InventarioClient({
       );
     });
   }, [productos, q, soloBajos]);
+
+  const lotesTotalPages = Math.max(1, Math.ceil(lotes.length / LOTES_PAGE_SIZE));
+  const lotesCurrentPage = Math.min(lotesPage, lotesTotalPages);
+  const lotesPageItems = lotes.slice(
+    (lotesCurrentPage - 1) * LOTES_PAGE_SIZE,
+    lotesCurrentPage * LOTES_PAGE_SIZE,
+  );
+
+  useEffect(() => {
+    setLotesPage(1);
+  }, [lotes.length]);
+
+  const hoy = new Date(hoyMs).toISOString().slice(0, 10);
+  const vencidos = lotes.filter((lote) => lote.fecha_vencimiento && lote.fecha_vencimiento < hoy).length;
+  const proximos = lotes.filter((lote) => {
+    if (!lote.fecha_vencimiento || lote.fecha_vencimiento < hoy) return false;
+    const dias = Math.ceil((new Date(`${lote.fecha_vencimiento}T00:00:00`).getTime() - hoyMs) / 86400000);
+    return dias <= 30;
+  }).length;
 
   const bajos = useMemo(
     () =>
@@ -95,7 +118,7 @@ export function InventarioClient({
     setProductos((data as Producto[]) ?? []);
   }
 
-  async function loadLotes() {
+  const loadLotes = useCallback(async () => {
     if (!panaderiaId) return;
     const supabase = createClient();
     const { data } = await supabase
@@ -105,9 +128,9 @@ export function InventarioClient({
       .gt("cantidad_disponible", 0)
       .order("fecha_vencimiento", { ascending: true, nullsFirst: false });
     setLotes((data as Lote[]) ?? []);
-  }
+  }, [panaderiaId]);
 
-  async function loadKardex(productoId?: string) {
+  const loadKardex = useCallback(async (productoId?: string) => {
     if (!panaderiaId) return;
     const supabase = createClient();
     let query = supabase
@@ -119,12 +142,12 @@ export function InventarioClient({
     if (productoId) query = query.eq("producto_id", productoId);
     const { data } = await query;
     setMovs((data as Mov[]) ?? []);
-  }
+  }, [panaderiaId]);
 
   useEffect(() => {
     void loadKardex();
     void loadLotes();
-  }, [panaderiaId]);
+  }, [panaderiaId, loadKardex, loadLotes]);
 
   async function aplicarAjuste() {
     if (!canAdjustStock || !ajusteId) return;
@@ -213,7 +236,7 @@ export function InventarioClient({
 
       {msg && <p className="text-sm text-orange-700">{msg}</p>}
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <Card>
           <p className="text-sm text-stone-500">Con control de stock</p>
           <p className="text-2xl font-bold">{productos.length}</p>
@@ -221,6 +244,14 @@ export function InventarioClient({
         <Card>
           <p className="text-sm text-stone-500">En o bajo mínimo</p>
           <p className="text-2xl font-bold text-amber-700">{bajos.length}</p>
+        </Card>
+        <Card>
+          <p className="text-sm text-stone-500">Lotes vencidos</p>
+          <p className="text-2xl font-bold text-red-700">{vencidos}</p>
+        </Card>
+        <Card>
+          <p className="text-sm text-stone-500">Vencen en 30 días</p>
+          <p className="text-2xl font-bold text-amber-700">{proximos}</p>
         </Card>
         <Card>
           <p className="text-sm text-stone-500">Movimientos recientes</p>
@@ -239,10 +270,14 @@ export function InventarioClient({
           </p>
         ) : (
           <ul className="divide-y">
-            {lotes.map((lote) => {
+            {lotesPageItems.map((lote) => {
               const vencido = lote.fecha_vencimiento
                 ? lote.fecha_vencimiento < new Date().toISOString().slice(0, 10)
                 : false;
+              const dias = lote.fecha_vencimiento
+                ? Math.ceil((new Date(`${lote.fecha_vencimiento}T00:00:00`).getTime() - hoyMs) / 86400000)
+                : null;
+              const color = vencido ? "danger" : dias !== null && dias <= 7 ? "warning" : dias !== null && dias <= 30 ? "info" : "success";
               return (
                 <li key={lote.id} className="py-3 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -259,8 +294,9 @@ export function InventarioClient({
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge color={vencido ? "danger" : "success"}>
+                      <Badge color={color}>
                         {lote.cantidad_disponible} disponibles
+                        {vencido ? " · vencido" : dias !== null && dias <= 7 ? ` · vence en ${dias} días` : dias !== null && dias <= 30 ? ` · vence en ${dias} días` : ""}
                       </Badge>
                       {canAdjustStock && (
                         <Button
@@ -299,6 +335,33 @@ export function InventarioClient({
               );
             })}
           </ul>
+        )}
+        {lotesTotalPages > 1 && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+            <p className="text-xs text-stone-500">
+              Página {lotesCurrentPage} de {lotesTotalPages} · {lotes.length} lotes
+            </p>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={lotesCurrentPage <= 1}
+                onClick={() => setLotesPage((current) => Math.max(1, current - 1))}
+              >
+                Anterior
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={lotesCurrentPage >= lotesTotalPages}
+                onClick={() => setLotesPage((current) => Math.min(lotesTotalPages, current + 1))}
+              >
+                Siguiente
+              </Button>
+            </div>
+          </div>
         )}
       </Card>
 

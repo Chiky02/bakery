@@ -316,6 +316,7 @@ export type RecepcionItem = {
   descripcion: string;
   cantidad_pedida: number;
   cantidad_recibida: number;
+  cantidad_base?: number;
   unidad: string;
   costo_unitario: number;
   lote?: string | null;

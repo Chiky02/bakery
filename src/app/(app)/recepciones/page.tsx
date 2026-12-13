@@ -281,7 +281,15 @@ export default function RecepcionesPage() {
 
   async function marcarRecibida(rec: Recepcion) {
     if (!panaderiaId || !userId) return;
-    const res = await fetch(`/api/recepciones/${rec.id}/recibir`, { method: "POST" });
+    const cantidades = (rec.recepcion_items ?? []).map((item) => ({
+      item_id: item.id,
+      cantidad: Number(item.cantidad_recibida ?? item.cantidad_pedida) || 0,
+    }));
+    const res = await fetch(`/api/recepciones/${rec.id}/recibir`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cantidades }),
+    });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
       setMsg(body.error ?? "No se pudo marcar como recibida");
@@ -805,14 +813,39 @@ export default function RecepcionesPage() {
           </div>
           <ul className="divide-y ">
             {(selected.recepcion_items ?? []).map((i) => (
-              <li key={i.id} className="flex justify-between py-2 text-sm">
-                <span>{i.descripcion}</span>
-                <span>
-                  Cant. {i.cantidad_recibida}/{i.cantidad_pedida} {i.unidad} · Costo{" "}
-                  {formatCOP(i.costo_unitario)}
-                  {i.lote ? ` · Lote ${i.lote}` : ""}
-                  {i.fecha_vencimiento ? ` · Vence ${i.fecha_vencimiento}` : ""}
-                </span>
+              <li key={i.id} className="flex flex-wrap justify-between gap-3 py-2 text-sm">
+                <span className="font-medium">{i.descripcion}</span>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <label className="text-xs text-stone-500">
+                    Recibido
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.001"
+                      className="ml-2 inline-flex w-24"
+                      value={i.cantidad_recibida ?? 0}
+                      onChange={(event) => {
+                        const cantidad = Math.max(0, Number(event.target.value) || 0);
+                        setSelected((current) => {
+                          if (!current) return current;
+                          return {
+                            ...current,
+                            recepcion_items: (current.recepcion_items ?? []).map((item) =>
+                              item.id === i.id ? { ...item, cantidad_recibida: cantidad } : item,
+                            ),
+                          };
+                        });
+                      }}
+                    />
+                  </label>
+                  <span>
+                    Pedido {i.cantidad_pedida} {i.unidad} · Falta{" "}
+                    {Math.max(0, Number(i.cantidad_pedida) - Number(i.cantidad_recibida ?? 0))} · Costo{" "}
+                    {formatCOP(i.costo_unitario)}
+                    {i.lote ? ` · Lote ${i.lote}` : ""}
+                    {i.fecha_vencimiento ? ` · Vence ${i.fecha_vencimiento}` : ""}
+                  </span>
+                </div>
               </li>
             ))}
           </ul>

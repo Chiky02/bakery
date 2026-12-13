@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS public.insumo_consumos (
   insumo_id UUID NOT NULL REFERENCES public.productos(id) ON DELETE RESTRICT,
   lote_id UUID REFERENCES public.insumo_lotes(id) ON DELETE SET NULL,
   cantidad_base NUMERIC(14, 3) NOT NULL CHECK (cantidad_base > 0),
+  costo_unitario_base NUMERIC(14, 3) NOT NULL DEFAULT 0,
+  costo_total NUMERIC(14, 3) NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -226,6 +228,8 @@ DECLARE
   v_presentacion_qty NUMERIC;
   v_lote_existente UUID;
   v_qty_pedida NUMERIC;
+  v_qty_recibida NUMERIC;
+  v_recepcion_parcial BOOLEAN := false;
   v_qty_base NUMERIC;
   v_factor NUMERIC;
   v_lote_id UUID;
@@ -266,10 +270,14 @@ BEGIN
     WHERE recepcion_id = p_recepcion
   LOOP
     v_qty_pedida := COALESCE(v_item.cantidad_pedida, 0);
-    v_qty_base := v_qty_pedida;
+    v_qty_recibida := COALESCE(v_item.cantidad_recibida, v_qty_pedida, 0);
+    IF v_qty_recibida < v_qty_pedida THEN
+      v_recepcion_parcial := true;
+    END IF;
+    v_qty_base := v_qty_recibida;
     v_factor := 1;
 
-    IF v_item.producto_id IS NOT NULL AND v_qty_pedida > 0 THEN
+    IF v_item.producto_id IS NOT NULL AND v_qty_recibida > 0 THEN
       SELECT id, panaderia_id, nombre, unidad_base, unidad_compra,
              COALESCE(factor_presentacion_base, unidades_por_presentacion, 1) AS factor,
              codigo_barras, codigo_barras_ean14,
@@ -300,7 +308,7 @@ BEGIN
             END IF;
           END IF;
         END IF;
-        v_qty_base := v_qty_pedida * v_factor;
+        v_qty_base := v_qty_recibida * v_factor;
 
         UPDATE public.recepcion_items
         SET cantidad_recibida = v_qty_pedida,
@@ -391,6 +399,11 @@ BEGIN
       WHERE id = v_item.id;
     END IF;
   END LOOP;
+
+  UPDATE public.recepciones
+  SET estado = CASE WHEN v_recepcion_parcial THEN 'parcial' ELSE 'recibida' END,
+      updated_at = now()
+  WHERE id = p_recepcion;
 END;
 $$;
 
@@ -515,9 +528,12 @@ BEGIN
           updated_at = now()
       WHERE id = v_lote.id;
       INSERT INTO public.insumo_consumos (
-        panaderia_id, produccion_id, insumo_id, lote_id, cantidad_base
+        panaderia_id, produccion_id, insumo_id, lote_id, cantidad_base,
+        costo_unitario_base, costo_total
       ) VALUES (
-        v_prod.panaderia_id, v_id, v_item.insumo_id, v_lote.id, v_take
+        v_prod.panaderia_id, v_id, v_item.insumo_id, v_lote.id, v_take,
+        COALESCE((SELECT costo_unitario_base FROM public.insumo_lotes WHERE id = v_lote.id), 0),
+        v_take * COALESCE((SELECT costo_unitario_base FROM public.insumo_lotes WHERE id = v_lote.id), 0)
       );
       v_remaining := v_remaining - v_take;
     END LOOP;

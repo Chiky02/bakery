@@ -3,14 +3,15 @@ import { requireApiAnyPermiso } from "@/lib/api-context";
 
 /** Marca recepción como recibida e incrementa stock (idempotente vía RPC). */
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
   const result = await requireApiAnyPermiso(["recepciones_crear"]);
   if (result instanceof NextResponse) return result;
   const { ctx, supabase } = result;
-
+  const body = await request.json().catch(() => ({}));
+  const cantidades = body?.cantidades as Array<{ item_id: string; cantidad: number }> | undefined;
   const { data: rec } = await supabase
     .from("recepciones")
     .select("id, estado")
@@ -21,6 +22,22 @@ export async function POST(
   if (!rec) return NextResponse.json({ error: "No encontrada" }, { status: 404 });
   if (rec.estado === "recibida") {
     return NextResponse.json({ error: "Ya estaba recibida" }, { status: 400 });
+  }
+
+  if (cantidades?.length) {
+    for (const entrada of cantidades) {
+      if (!entrada.item_id || !Number.isFinite(entrada.cantidad) || entrada.cantidad < 0) {
+        return NextResponse.json({ error: "Cantidad recibida inválida" }, { status: 400 });
+      }
+      const { error: updateError } = await supabase
+        .from("recepcion_items")
+        .update({ cantidad_recibida: entrada.cantidad })
+        .eq("id", entrada.item_id)
+        .eq("recepcion_id", id);
+      if (updateError) {
+        return NextResponse.json({ error: updateError.message }, { status: 400 });
+      }
+    }
   }
 
   const { error } = await supabase.rpc("recibir_recepcion", { p_recepcion: id });
@@ -54,7 +71,10 @@ export async function POST(
         .single();
 
       for (const line of full?.recepcion_items ?? []) {
-        const qty = Number(line.cantidad_pedida) || 0;
+        const qtyInput = cantidades?.find((entrada) => entrada.item_id === line.id)?.cantidad;
+        const qty = qtyInput !== undefined
+          ? qtyInput
+          : Number(line.cantidad_recibida ?? line.cantidad_pedida) || 0;
         let qtyBase = qty;
         let factor = 1;
         let relation = null;
@@ -118,7 +138,19 @@ export async function POST(
             .eq("panaderia_id", ctx.panaderia.id);
         }
       }
-      return NextResponse.json({ ok: true });
+      const { data: itemsEstado } = await supabase
+        .from("recepcion_items")
+        .select("cantidad_pedida, cantidad_recibida")
+        .eq("recepcion_id", id);
+      const parcial = (itemsEstado ?? []).some(
+        (item) => Number(item.cantidad_recibida ?? 0) < Number(item.cantidad_pedida ?? 0),
+      );
+      await supabase
+        .from("recepciones")
+        .update({ estado: parcial ? "parcial" : "recibida" })
+        .eq("id", id)
+        .eq("panaderia_id", ctx.panaderia.id);
+      return NextResponse.json({ ok: true, parcial });
     }
     if (/Ya estaba recibida/i.test(error.message)) {
       return NextResponse.json({ error: "Ya estaba recibida" }, { status: 400 });

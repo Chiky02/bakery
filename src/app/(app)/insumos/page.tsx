@@ -14,6 +14,8 @@ import { CatalogImporter } from "@/components/app/catalog-importer";
 import { ArrowLeft, Pencil, Settings2, Trash2, Plus } from "lucide-react";
 import { formatCOP } from "@/lib/format";
 
+const PAGE_SIZE = 20;
+
 export default function InsumosPage() {
   const { panaderiaId } = useBakeryId();
   const { permisos, rol, panaderia, plataformaAdmin } = useBakery();
@@ -42,6 +44,7 @@ export default function InsumosPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [tab, setTab] = useState<"listado" | "crear">(canList ? "listado" : "crear");
+  const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
     if (!panaderiaId) return;
@@ -58,6 +61,14 @@ export default function InsumosPage() {
     setCategorias((cats as Categoria[]) ?? []);
     setItems((prods as Producto[]) ?? []);
   }, [panaderiaId]);
+
+  const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageItems = items.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+  useEffect(() => {
+    setPage(1);
+  }, [items.length]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -514,7 +525,7 @@ export default function InsumosPage() {
           <CardTitle>Inventario de insumos ({items.length})</CardTitle>
           {msg && tab === "listado" && <p className="mt-2 text-sm text-stone-500">{msg}</p>}
           <ul className="mt-3 divide-y">
-            {items.map((i) => (
+            {pageItems.map((i) => (
               <li
                 key={i.id}
                 className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
@@ -569,6 +580,33 @@ export default function InsumosPage() {
               </li>
             ))}
           </ul>
+          {totalPages > 1 && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+              <p className="text-xs text-stone-500">
+                Página {currentPage} de {totalPages} · {items.length} insumos
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={currentPage <= 1}
+                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                >
+                  Anterior
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+                >
+                  Siguiente
+                </Button>
+              </div>
+            </div>
+          )}
         </Card>
       )}
     </div>

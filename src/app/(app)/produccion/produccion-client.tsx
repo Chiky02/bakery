@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Eye, Pencil, Plus, Save, Trash2 } from "lucide-react";
 
+const RECETAS_PAGE_SIZE = 10;
+
 type ProdRow = {
   id: string;
   nombre: string;
@@ -62,10 +64,16 @@ export function ProduccionClient() {
   const [lineas, setLineas] = useState<RecetaLine[]>([]);
   const [recetaExiste, setRecetaExiste] = useState(false);
   const [recetaModo, setRecetaModo] = useState<RecetaModo>("listado");
+  const [recetaPage, setRecetaPage] = useState(1);
   const [cargandoReceta, setCargandoReceta] = useState(false);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [costosProduccion, setCostosProduccion] = useState<Record<string, number>>({});
+  const [preview, setPreview] = useState<{
+    loading: boolean;
+    items: Array<{ insumo_id: string; nombre: string; unidad_base: string; necesario: number; disponible: number; faltante: number; costo_estimado: number }>;
+  }>({ loading: false, items: [] });
 
   const load = useCallback(async () => {
     const res = await fetch("/api/produccion");
@@ -76,6 +84,15 @@ export function ProduccionClient() {
     }
     setProductos(body.productos ?? []);
     setRegistros(body.registros ?? []);
+    const registrosCargados = (body.registros ?? []) as Registro[];
+    const resultados = await Promise.all(
+      registrosCargados.slice(0, 20).map(async (registro) => {
+        const response = await fetch(`/api/produccion/${registro.id}/costo`);
+        const data = await response.json().catch(() => ({}));
+        return [registro.id, Number(data.data?.costo_total ?? 0)] as const;
+      }),
+    );
+    setCostosProduccion(Object.fromEntries(resultados));
     setProductoId((prev) => prev || body.productos?.[0]?.id || "");
   }, []);
 
@@ -114,6 +131,17 @@ export function ProduccionClient() {
     return () => window.clearTimeout(timeoutId);
   }, [load]);
 
+  const recetasTotalPages = Math.max(1, Math.ceil(productos.length / RECETAS_PAGE_SIZE));
+  const recetasCurrentPage = Math.min(recetaPage, recetasTotalPages);
+  const recetasPageItems = productos.slice(
+    (recetasCurrentPage - 1) * RECETAS_PAGE_SIZE,
+    recetasCurrentPage * RECETAS_PAGE_SIZE,
+  );
+
+  useEffect(() => {
+    setRecetaPage(1);
+  }, [productos.length]);
+
   const opcionesProducto = useMemo(
     () =>
       productos.map((p) => ({
@@ -143,6 +171,56 @@ export function ProduccionClient() {
       })),
     [insumos],
   );
+
+  async function cargarVistaPrevia() {
+    const tandas = lineasTanda
+      .filter((line) => line.producto_id && Number(line.cantidad) > 0)
+      .map((line) => ({ producto_id: line.producto_id, tandas: Number(line.cantidad) }));
+    if (tandas.length === 0) {
+      setPreview({ loading: false, items: [] });
+      return;
+    }
+    setPreview((current) => ({ ...current, loading: true }));
+    const agregados = new Map<string, { nombre: string; unidad_base: string; necesario: number; disponible: number }>();
+    for (const tanda of tandas) {
+      const res = await fetch(`/api/produccion/recetas?producto_id=${encodeURIComponent(tanda.producto_id)}`);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) continue;
+      for (const item of body.items ?? []) {
+        const insumo = (body.insumos ?? []).find((candidate: Insumo) => candidate.id === item.insumo_id);
+        const necesario = Number(item.cantidad_por_unidad) * tanda.tandas;
+        const previo = agregados.get(item.insumo_id);
+        agregados.set(item.insumo_id, {
+          nombre: insumo?.nombre ?? "Insumo",
+          unidad_base: insumo?.unidad_base ?? "unidad",
+          necesario: (previo?.necesario ?? 0) + necesario,
+          disponible: Number(insumo?.stock ?? 0),
+        });
+      }
+    }
+    const { data: lotes } = await fetch("/api/inventario/lotes").then((r) => r.json().catch(() => ({ data: [] }))).catch(() => ({ data: [] })) as { data?: Array<{ insumo_id: string; cantidad_disponible: number; costo_unitario_base: number; fecha_vencimiento?: string | null }> };
+    setPreview({
+      loading: false,
+      items: [...agregados.entries()].map(([insumo_id, item]) => ({
+        insumo_id,
+        ...item,
+        faltante: Math.max(0, item.necesario - item.disponible),
+        costo_estimado: (() => {
+          let remaining = item.necesario;
+          let cost = 0;
+          for (const lote of (lotes ?? [])
+            .filter((candidate) => candidate.insumo_id === insumo_id)
+            .sort((a, b) => (a.fecha_vencimiento ?? "9999-12-31").localeCompare(b.fecha_vencimiento ?? "9999-12-31"))) {
+            const used = Math.min(remaining, Number(lote.cantidad_disponible) || 0);
+            cost += used * (Number(lote.costo_unitario_base) || 0);
+            remaining -= used;
+            if (remaining <= 0) break;
+          }
+          return cost;
+        })(),
+      })),
+    });
+  }
 
   async function registrar(e: React.FormEvent) {
     e.preventDefault();
@@ -378,13 +456,39 @@ export function ProduccionClient() {
                 </div>
               ))}
               <div>
-                <label className="mb-1 block text-sm font-medium">Notas</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="mb-1 block text-sm font-medium">Notas</label>
+                  <Button type="button" size="sm" variant="secondary" onClick={() => void cargarVistaPrevia()}>
+                    Vista previa
+                  </Button>
+                </div>
                 <Input
                   placeholder="Turno mañana, horno 2…"
                   value={notas}
                   onChange={(e) => setNotas(e.target.value)}
                 />
               </div>
+              {(preview.loading || preview.items.length > 0) && (
+                <Card className="space-y-2 border-amber-200 bg-amber-50/40">
+                  <CardTitle>Vista previa de materia prima</CardTitle>
+                  {preview.loading ? (
+                    <p className="text-sm text-stone-500">Calculando consumo…</p>
+                  ) : preview.items.length === 0 ? (
+                    <p className="text-sm text-stone-500">No hay receta: no se descontará materia prima.</p>
+                  ) : (
+                    <ul className="divide-y text-sm">
+                      {preview.items.map((item) => (
+                        <li key={item.insumo_id} className="flex flex-wrap justify-between gap-2 py-2">
+                          <span className="font-medium">{item.nombre}</span>
+                          <span className={item.faltante > 0 ? "text-red-700" : "text-emerald-700"}>
+                            Necesario {item.necesario} {item.unidad_base} · Disponible {item.disponible} · Falta {item.faltante} · Costo estimado ${item.costo_estimado.toFixed(2)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
+              )}
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
@@ -418,6 +522,9 @@ export function ProduccionClient() {
                         timeZone: "America/Bogota",
                       })}
                       {r.notas ? ` · ${r.notas}` : ""}
+                      {costosProduccion[r.id] != null
+                        ? ` · Costo insumos $${costosProduccion[r.id].toFixed(2)}`
+                        : ""}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -457,7 +564,7 @@ export function ProduccionClient() {
             <p className="py-4 text-sm text-stone-500">Primero marca productos como producibles.</p>
           ) : (
             <ul className="divide-y">
-              {productos.map((producto) => {
+              {recetasPageItems.map((producto) => {
                 const items = producto.receta_items ?? [];
                 return (
                   <li key={producto.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
@@ -520,6 +627,33 @@ export function ProduccionClient() {
                 );
               })}
             </ul>
+          )}
+          {recetasTotalPages > 1 && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+              <p className="text-xs text-stone-500">
+                Página {recetasCurrentPage} de {recetasTotalPages} · {productos.length} productos
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={recetasCurrentPage <= 1}
+                  onClick={() => setRecetaPage((current) => Math.max(1, current - 1))}
+                >
+                  Anterior
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={recetasCurrentPage >= recetasTotalPages}
+                  onClick={() => setRecetaPage((current) => Math.min(recetasTotalPages, current + 1))}
+                >
+                  Siguiente
+                </Button>
+              </div>
+            </div>
           )}
         </Card>
       )}
