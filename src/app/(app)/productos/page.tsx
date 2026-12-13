@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { CatalogImporter } from "@/components/app/catalog-importer";
 import { EyeOff, Eye, Pencil, Trash2, Cake } from "lucide-react";
+import { normalizeUnidad, resolveUnidades } from "@/lib/unidades-medida";
 
 const PAGE_SIZE = 20;
 
@@ -32,6 +33,7 @@ type ProductForm = {
   stock_minimo: string;
   orden: string;
   codigo_barras: string;
+  codigo_barras_ean14: string;
   unidad_base: string;
   rendimiento_por_unidad: string;
   merma_porcentaje: string;
@@ -48,11 +50,12 @@ const emptyProduct = (categoriaId = ""): ProductForm => ({
   pasa_cocina: false,
   stock: "0",
   stock_minimo: "0",
-  orden: "0",
+  orden: "",
   codigo_barras: "",
-  unidad_base: "unidad",
-  rendimiento_por_unidad: "1",
-  merma_porcentaje: "0",
+  codigo_barras_ean14: "",
+  unidad_base: "",
+  rendimiento_por_unidad: "",
+  merma_porcentaje: "",
 });
 
 const selectClass =
@@ -66,12 +69,13 @@ function formatQty(n: number) {
 
 export default function ProductosPage() {
   const { panaderiaId } = useBakeryId();
-  const { permisos, rol } = useBakery();
+  const { permisos, rol, panaderia } = useBakery();
   const canList = hasPermiso("productos", permisos, rol);
   const canCreate = hasPermiso("productos_crear", permisos, rol);
   const canCategorias = hasPermiso("productos_categorias", permisos, rol);
   const canAdjustStock = hasPermiso("inventario_ajustar", permisos, rol);
   const [productos, setProductos] = useState<Producto[]>([]);
+  const [unidades] = useState(() => resolveUnidades(panaderia.unidades_medida));
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [search, setSearch] = useState("");
   const [categoriaFiltro, setCategoriaFiltro] = useState("");
@@ -125,7 +129,7 @@ export default function ProductosPage() {
 
   function goCrear(reset = true) {
     clearFeedback();
-    if (reset) setForm(emptyProduct(categorias[0]?.id ?? form.categoria_id));
+    if (reset) setForm(emptyProduct());
     setTab("crear");
   }
 
@@ -137,6 +141,10 @@ export default function ProductosPage() {
   async function saveProduct(e: React.FormEvent) {
     e.preventDefault();
     if (!panaderiaId || !form.nombre.trim() || !form.categoria_id) return;
+    if (form.producible && (!form.unidad_base || Number(form.rendimiento_por_unidad) <= 0)) {
+      setError("Para productos producidos debes indicar unidad base y rendimiento por tanda.");
+      return;
+    }
     setError("");
     const supabase = createClient();
     const payload = {
@@ -153,8 +161,11 @@ export default function ProductosPage() {
       stock_minimo: Number(form.stock_minimo) || 0,
       orden: Number(form.orden) || 0,
       codigo_barras: form.codigo_barras.trim() || null,
-      unidad_base: form.unidad_base.trim() || "unidad",
-      rendimiento_por_unidad: form.producible ? Number(form.rendimiento_por_unidad) || 1 : 1,
+      codigo_barras_ean14: form.codigo_barras_ean14.trim() || null,
+      unidad_base: form.producible ? normalizeUnidad(form.unidad_base) : normalizeUnidad(form.unidad_base || "unidad"),
+      rendimiento_por_unidad: form.producible
+        ? Number(form.rendimiento_por_unidad)
+        : 1,
       merma_porcentaje: form.producible
         ? Math.min(100, Math.max(0, Number(form.merma_porcentaje) || 0))
         : 0,
@@ -178,6 +189,10 @@ export default function ProductosPage() {
           res.error.message.includes("producible") ||
           res.error.message.includes("pasa_cocina") ||
           res.error.message.includes("stock_minimo") ||
+          res.error.message.includes("codigo_barras_ean14") ||
+          res.error.message.includes("unidad_base") ||
+          res.error.message.includes("rendimiento_por_unidad") ||
+          res.error.message.includes("merma_porcentaje") ||
           res.error.message.includes("stock"))
       ) {
         const {
@@ -187,6 +202,10 @@ export default function ProductosPage() {
           pasa_cocina: _k,
           stock: _s,
           stock_minimo: _m,
+          codigo_barras_ean14: _ean14,
+          unidad_base: _unidadBase,
+          rendimiento_por_unidad: _rendimiento,
+          merma_porcentaje: _merma,
           ...without
         } = data;
         const res2 =
@@ -231,7 +250,7 @@ export default function ProductosPage() {
       }
       setMsg("Producto creado");
     }
-    setForm(emptyProduct(form.categoria_id));
+    setForm(emptyProduct());
     await load();
     setTab("listado");
   }
@@ -252,9 +271,10 @@ export default function ProductosPage() {
       stock_minimo: String(p.stock_minimo ?? 0),
       orden: String(p.orden),
       codigo_barras: p.codigo_barras ?? "",
-      unidad_base: p.unidad_base ?? "unidad",
-      rendimiento_por_unidad: String(p.rendimiento_por_unidad ?? 1),
-      merma_porcentaje: String(p.merma_porcentaje ?? 0),
+      codigo_barras_ean14: p.codigo_barras_ean14 ?? "",
+      unidad_base: p.unidad_base ? normalizeUnidad(p.unidad_base) : "",
+      rendimiento_por_unidad: p.rendimiento_por_unidad == null ? "" : String(p.rendimiento_por_unidad),
+      merma_porcentaje: p.merma_porcentaje == null ? "" : String(p.merma_porcentaje),
     });
     setTab("crear");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -542,11 +562,24 @@ export default function ProductosPage() {
               onChange={(e) => setForm({ ...form, precio: e.target.value })}
               required
             />
-            <Input
-              placeholder="Código de barras"
-              value={form.codigo_barras}
-              onChange={(e) => setForm({ ...form, codigo_barras: e.target.value })}
-            />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-500">EAN 13</label>
+                <Input
+                  placeholder="Código EAN 13"
+                  value={form.codigo_barras}
+                  onChange={(e) => setForm({ ...form, codigo_barras: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-500">EAN 14</label>
+                <Input
+                  placeholder="Código EAN 14"
+                  value={form.codigo_barras_ean14}
+                  onChange={(e) => setForm({ ...form, codigo_barras_ean14: e.target.value })}
+                />
+              </div>
+            </div>
             <select
               className={selectClass}
               value={form.categoria_id}
@@ -560,12 +593,24 @@ export default function ProductosPage() {
                 </option>
               ))}
             </select>
-            <Input
-              type="number"
-              placeholder="Orden"
-              value={form.orden}
-              onChange={(e) => setForm({ ...form, orden: e.target.value })}
-            />
+            <div>
+              <label className="mb-1 block text-xs font-medium text-stone-500">Orden de presentación</label>
+              <Input
+                type="number"
+                min="0"
+                step="1"
+                placeholder="Ej. 10"
+                value={form.orden}
+                onChange={(e) => setForm({ ...form, orden: e.target.value })}
+              />
+              <p className="mt-1 text-xs text-stone-500">
+                Número menor = aparece antes en el catálogo.
+              </p>
+            </div>
+            <div className="border-t border-stone-200 pt-3 md:col-span-2 lg:col-span-3">
+              <p className="text-sm font-semibold text-stone-800">Datos de venta</p>
+              <p className="mt-1 text-xs text-stone-500">Precio, disponibilidad y opciones del producto vendido.</p>
+            </div>
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -598,32 +643,61 @@ export default function ProductosPage() {
             </label>
             {form.producible && (
               <>
-                <Input
-                  placeholder="Unidad base (unidad, porción, kg…)"
-                  value={form.unidad_base}
-                  onChange={(e) => setForm({ ...form, unidad_base: e.target.value })}
-                />
-                <Input
-                  type="number"
-                  min="0.001"
-                  step="0.001"
-                  placeholder="Rendimiento por tanda"
-                  value={form.rendimiento_por_unidad}
-                  onChange={(e) =>
-                    setForm({ ...form, rendimiento_por_unidad: e.target.value })
-                  }
-                />
-                <Input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.01"
-                  placeholder="Merma (%)"
-                  value={form.merma_porcentaje}
-                  onChange={(e) => setForm({ ...form, merma_porcentaje: e.target.value })}
-                />
+                <div className="border-t border-stone-200 pt-3 md:col-span-2 lg:col-span-3">
+                  <p className="text-sm font-semibold text-stone-800">Producción local</p>
+                  <p className="mt-1 text-xs text-stone-500">Estos datos no eliminan la venta ni las opciones anteriores.</p>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-stone-500">Unidad base del producto</label>
+                  <select
+                    className={selectClass}
+                    value={form.unidad_base}
+                    onChange={(e) => setForm({ ...form, unidad_base: e.target.value })}
+                    required
+                  >
+                    <option value="">Unidad base</option>
+                    {resolveUnidades([...unidades, form.unidad_base]).map((unidad) => (
+                      <option key={unidad} value={unidad}>{unidad}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-stone-500">Rendimiento por tanda</label>
+                  <Input
+                    type="number"
+                    min="0.001"
+                    step="0.001"
+                    placeholder="Ej. 100 panes"
+                    value={form.rendimiento_por_unidad}
+                    onChange={(e) =>
+                      setForm({ ...form, rendimiento_por_unidad: e.target.value })
+                    }
+                    required
+                  />
+                  <p className="mt-1 text-xs text-stone-500">
+                    Cantidad que sube al stock cuando registras una tanda; ej. 100 panes por 1 tanda.
+                  </p>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-stone-500">Merma porcentual</label>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    placeholder="Ej. 5"
+                    value={form.merma_porcentaje}
+                    onChange={(e) => setForm({ ...form, merma_porcentaje: e.target.value })}
+                  />
+                  <p className="mt-1 text-xs text-stone-500">
+                    Porcentaje adicional consumido como pérdida o desperdicio. Usa 0 si no aplica.
+                  </p>
+                </div>
               </>
             )}
+            <div className="border-t border-stone-200 pt-3 md:col-span-2 lg:col-span-3">
+              <p className="text-sm font-semibold text-stone-800">Inventario y operación</p>
+            </div>
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -683,7 +757,7 @@ export default function ProductosPage() {
                 type="button"
                 variant="ghost"
                 onClick={() => {
-                  setForm(emptyProduct(categorias[0]?.id ?? ""));
+                  setForm(emptyProduct());
                   goListado();
                 }}
               >
@@ -786,7 +860,19 @@ export default function ProductosPage() {
                         <td className="py-2.5 pr-3">
                           <p className="font-medium text-stone-900">{p.nombre}</p>
                           {p.codigo_barras && (
-                            <p className="text-xs text-stone-400">{p.codigo_barras}</p>
+                            <p className="text-xs text-stone-400">EAN13: {p.codigo_barras}</p>
+                          )}
+                          {p.codigo_barras_ean14 && (
+                            <p className="text-xs text-stone-400">EAN14: {p.codigo_barras_ean14}</p>
+                          )}
+                          {p.producible && (
+                            <p className="text-xs text-stone-500">
+                              Producción: {p.rendimiento_por_unidad ?? 1} {p.unidad_base ?? "unidad"}
+                              {Number(p.merma_porcentaje ?? 0) > 0
+                                ? ` · merma ${p.merma_porcentaje}%`
+                                : " · sin merma"}
+                              {` · orden ${p.orden ?? 0}`}
+                            </p>
                           )}
                         </td>
                         <td className="py-2.5 pr-3 text-stone-600">

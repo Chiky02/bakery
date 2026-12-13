@@ -55,17 +55,61 @@ export async function POST(
 
       for (const line of full?.recepcion_items ?? []) {
         const qty = Number(line.cantidad_pedida) || 0;
+        let qtyBase = qty;
+        let factor = 1;
+        let relation = null;
+        if (line.producto_id && qty > 0) {
+          const { data: producto } = await supabase
+            .from("productos")
+            .select("id, nombre, unidad_base, unidad_compra, unidades_por_presentacion, factor_presentacion_base, codigo_barras, codigo_barras_ean14, lote_controlado")
+            .eq("id", line.producto_id)
+            .eq("panaderia_id", ctx.panaderia.id)
+            .maybeSingle();
+          if (producto?.lote_controlado && (!line.lote || !line.fecha_vencimiento)) {
+            await supabase.from("recepciones").update({ estado: "pendiente" }).eq("id", id);
+            return NextResponse.json({ error: `El insumo ${producto.nombre} requiere lote y vencimiento` }, { status: 400 });
+          }
+          if (line.proveedor_insumo_id) {
+            const { data } = await supabase
+              .from("proveedor_insumos")
+              .select("*")
+              .eq("id", line.proveedor_insumo_id)
+              .maybeSingle();
+            relation = data;
+          }
+          factor = line.unidad && producto?.unidad_base && line.unidad.toLowerCase() !== producto.unidad_base.toLowerCase()
+            ? Number(relation?.unidades_por_presentacion ?? producto.factor_presentacion_base ?? producto.unidades_por_presentacion ?? 1)
+            : 1;
+          qtyBase = qty * factor;
+        }
         await supabase
           .from("recepcion_items")
-          .update({ cantidad_recibida: qty })
+          .update({ cantidad_recibida: qty, cantidad_base: qtyBase })
           .eq("id", line.id);
         if (line.producto_id && qty > 0) {
           await supabase.rpc("ajustar_stock", {
             p_producto: line.producto_id,
-            p_cantidad: qty,
+            p_cantidad: qtyBase,
             p_tipo: "recepcion",
             p_referencia: id,
             p_notas: line.descripcion,
+          });
+          await supabase.from("insumo_lotes").insert({
+            panaderia_id: ctx.panaderia.id,
+            insumo_id: line.producto_id,
+            recepcion_id: id,
+            recepcion_item_id: line.id,
+            proveedor_id: full?.proveedor_id ?? null,
+            proveedor_insumo_id: line.proveedor_insumo_id ?? null,
+            codigo_barras_ean13: relation?.codigo_barras_ean13 ?? null,
+            codigo_barras_ean14: relation?.codigo_barras_ean14 ?? null,
+            unidad_compra: relation?.unidad_compra ?? null,
+            unidades_por_presentacion: Number(relation?.unidades_por_presentacion ?? factor),
+            lote: line.lote || null,
+            fecha_vencimiento: line.fecha_vencimiento || null,
+            cantidad_inicial: qtyBase,
+            cantidad_disponible: qtyBase,
+            costo_unitario_base: qtyBase > 0 ? (Number(line.costo_unitario) || 0) / factor : 0,
           });
           await supabase
             .from("productos")

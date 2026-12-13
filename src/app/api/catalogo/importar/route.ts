@@ -17,6 +17,8 @@ const itemSchema = z.object({
   stock_minimo: z.number().finite().nonnegative().optional(),
   producible: z.boolean().optional(),
   pasa_cocina: z.boolean().optional(),
+  lote_controlado: z.boolean().optional(),
+  orden: z.number().int().nonnegative().optional(),
   proveedor: z.string().trim().max(160).optional(),
   precio_unitario: z.number().finite().nonnegative().optional(),
   precio_presentacion: z.number().finite().nonnegative().optional(),
@@ -298,7 +300,9 @@ export async function POST(request: Request) {
             ? item.merma_porcentaje ?? existing?.merma_porcentaje ?? 0
             : existing?.merma_porcentaje ?? 0,
         lote_controlado:
-          body.tipo === "materia_prima" ? item.lote !== undefined || item.fecha_vencimiento !== undefined : existing?.lote_controlado ?? false,
+          body.tipo === "materia_prima"
+            ? item.lote_controlado ?? (item.lote !== undefined || item.fecha_vencimiento !== undefined)
+            : existing?.lote_controlado ?? false,
         orden: existing?.orden ?? 0,
         updated_at: new Date().toISOString(),
       };

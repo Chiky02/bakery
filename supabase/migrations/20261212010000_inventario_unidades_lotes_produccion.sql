@@ -15,8 +15,18 @@ CREATE TABLE IF NOT EXISTS public.insumo_lotes (
   insumo_id UUID NOT NULL REFERENCES public.productos(id) ON DELETE RESTRICT,
   recepcion_id UUID REFERENCES public.recepciones(id) ON DELETE SET NULL,
   recepcion_item_id UUID REFERENCES public.recepcion_items(id) ON DELETE SET NULL,
+  proveedor_id UUID REFERENCES public.proveedores(id) ON DELETE SET NULL,
+  proveedor_insumo_id UUID REFERENCES public.proveedor_insumos(id) ON DELETE SET NULL,
+  codigo_barras_ean13 TEXT,
+  codigo_barras_ean14 TEXT,
+  unidad_compra TEXT,
+  unidades_por_presentacion NUMERIC(12, 3) NOT NULL DEFAULT 1,
   lote TEXT,
   fecha_vencimiento DATE,
+  UNIQUE NULLS NOT DISTINCT (
+    panaderia_id, insumo_id, proveedor_id, codigo_barras_ean13,
+    codigo_barras_ean14, lote, fecha_vencimiento
+  ),
   cantidad_inicial NUMERIC(14, 3) NOT NULL CHECK (cantidad_inicial >= 0),
   cantidad_disponible NUMERIC(14, 3) NOT NULL CHECK (cantidad_disponible >= 0),
   costo_unitario_base NUMERIC(14, 3) NOT NULL DEFAULT 0,
@@ -84,7 +94,8 @@ CREATE OR REPLACE FUNCTION public.ajustar_stock(
   p_cantidad NUMERIC,
   p_tipo TEXT,
   p_referencia TEXT DEFAULT NULL,
-  p_notas TEXT DEFAULT NULL
+  p_notas TEXT DEFAULT NULL,
+  p_lote_id UUID DEFAULT NULL
 )
 RETURNS NUMERIC
 LANGUAGE plpgsql
@@ -97,6 +108,7 @@ DECLARE
   v_control BOOLEAN;
   v_nombre TEXT;
   v_admin BOOLEAN;
+  v_lote RECORD;
 BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'No autenticado';
@@ -141,6 +153,34 @@ BEGIN
     v_stock := 0;
   END IF;
 
+  IF p_lote_id IS NOT NULL THEN
+    SELECT id, panaderia_id, insumo_id, cantidad_disponible
+    INTO v_lote
+    FROM public.insumo_lotes
+    WHERE id = p_lote_id
+    FOR UPDATE;
+    IF v_lote.id IS NULL
+       OR v_lote.panaderia_id <> v_pan
+       OR v_lote.insumo_id <> p_producto THEN
+      RAISE EXCEPTION 'Lote no pertenece al insumo';
+    END IF;
+    IF p_cantidad < 0 AND v_lote.cantidad_disponible < ABS(p_cantidad) THEN
+      RAISE EXCEPTION 'Stock insuficiente en el lote';
+    END IF;
+    IF p_cantidad < 0 THEN
+      UPDATE public.insumo_lotes
+      SET cantidad_disponible = cantidad_disponible + p_cantidad,
+          updated_at = now()
+      WHERE id = p_lote_id;
+    ELSE
+      UPDATE public.insumo_lotes
+      SET cantidad_disponible = cantidad_disponible + p_cantidad,
+          cantidad_inicial = GREATEST(cantidad_inicial, cantidad_disponible + p_cantidad),
+          updated_at = now()
+      WHERE id = p_lote_id;
+    END IF;
+  END IF;
+
   PERFORM set_config('sissa.stock_write', 'on', true);
 
   UPDATE public.productos
@@ -165,8 +205,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.ajustar_stock(UUID, NUMERIC, TEXT, TEXT, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.ajustar_stock(UUID, NUMERIC, TEXT, TEXT, TEXT) TO authenticated;
+REVOKE ALL ON FUNCTION public.ajustar_stock(UUID, NUMERIC, TEXT, TEXT, TEXT, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.ajustar_stock(UUID, NUMERIC, TEXT, TEXT, TEXT, UUID) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.recibir_recepcion(p_recepcion UUID)
 RETURNS VOID
@@ -179,6 +219,12 @@ DECLARE
   v_item RECORD;
   v_prod RECORD;
   v_rel RECORD;
+  v_supplier UUID;
+  v_ean13 TEXT;
+  v_ean14 TEXT;
+  v_unidad_compra TEXT;
+  v_presentacion_qty NUMERIC;
+  v_lote_existente UUID;
   v_qty_pedida NUMERIC;
   v_qty_base NUMERIC;
   v_factor NUMERIC;
@@ -189,7 +235,7 @@ BEGIN
     RAISE EXCEPTION 'No autenticado';
   END IF;
 
-  SELECT id, panaderia_id, estado
+  SELECT id, panaderia_id, estado, proveedor_id
   INTO v_rec
   FROM public.recepciones
   WHERE id = p_recepcion
@@ -205,6 +251,8 @@ BEGIN
   IF v_rec.estado = 'recibida' THEN
     RAISE EXCEPTION 'Ya estaba recibida';
   END IF;
+
+  v_supplier := v_rec.proveedor_id;
 
   UPDATE public.recepciones
   SET estado = 'recibida',
@@ -222,14 +270,20 @@ BEGIN
     v_factor := 1;
 
     IF v_item.producto_id IS NOT NULL AND v_qty_pedida > 0 THEN
-      SELECT id, panaderia_id, unidad_base, unidad_compra,
-             COALESCE(factor_presentacion_base, unidades_por_presentacion, 1) AS factor
+      SELECT id, panaderia_id, nombre, unidad_base, unidad_compra,
+             COALESCE(factor_presentacion_base, unidades_por_presentacion, 1) AS factor,
+             codigo_barras, codigo_barras_ean14,
+             COALESCE(lote_controlado, false) AS lote_controlado
       INTO v_prod
       FROM public.productos
       WHERE id = v_item.producto_id
         AND panaderia_id = v_rec.panaderia_id;
 
       IF v_prod.id IS NOT NULL THEN
+        IF v_prod.lote_controlado
+           AND (v_item.lote IS NULL OR btrim(v_item.lote) = '' OR v_item.fecha_vencimiento IS NULL) THEN
+          RAISE EXCEPTION 'El insumo % requiere lote y fecha de vencimiento', v_prod.nombre;
+        END IF;
         IF v_item.unidad IS NULL
            OR lower(v_item.unidad) = lower(COALESCE(v_prod.unidad_base, 'unidad')) THEN
           v_factor := 1;
@@ -273,15 +327,53 @@ BEGIN
           ELSE 0
         END;
 
-        INSERT INTO public.insumo_lotes (
+        v_ean13 := v_prod.codigo_barras;
+        v_ean14 := v_prod.codigo_barras_ean14;
+        v_unidad_compra := v_prod.unidad_compra;
+        v_presentacion_qty := v_prod.factor;
+        IF v_item.proveedor_insumo_id IS NOT NULL THEN
+          SELECT codigo_barras_ean13,
+                 codigo_barras_ean14,
+                 unidad_compra,
+                 unidades_por_presentacion
+          INTO v_ean13, v_ean14, v_unidad_compra, v_presentacion_qty
+          FROM public.proveedor_insumos
+          WHERE id = v_item.proveedor_insumo_id;
+        END IF;
+
+        SELECT id INTO v_lote_existente
+        FROM public.insumo_lotes
+        WHERE panaderia_id = v_rec.panaderia_id
+          AND insumo_id = v_item.producto_id
+          AND proveedor_id IS NOT DISTINCT FROM v_supplier
+          AND codigo_barras_ean13 IS NOT DISTINCT FROM v_ean13
+          AND codigo_barras_ean14 IS NOT DISTINCT FROM v_ean14
+          AND lote IS NOT DISTINCT FROM NULLIF(v_item.lote, '')
+          AND fecha_vencimiento IS NOT DISTINCT FROM v_item.fecha_vencimiento
+        LIMIT 1
+        FOR UPDATE;
+
+        IF v_lote_existente IS NOT NULL THEN
+          UPDATE public.insumo_lotes
+          SET cantidad_inicial = cantidad_inicial + v_qty_base,
+              cantidad_disponible = cantidad_disponible + v_qty_base,
+              updated_at = now()
+          WHERE id = v_lote_existente;
+        ELSE
+          INSERT INTO public.insumo_lotes (
           panaderia_id, insumo_id, recepcion_id, recepcion_item_id,
+          proveedor_id, proveedor_insumo_id, codigo_barras_ean13,
+          codigo_barras_ean14, unidad_compra, unidades_por_presentacion,
           lote, fecha_vencimiento, cantidad_inicial, cantidad_disponible,
           costo_unitario_base
         ) VALUES (
           v_rec.panaderia_id, v_item.producto_id, p_recepcion, v_item.id,
+          v_supplier, v_item.proveedor_insumo_id, v_ean13,
+          v_ean14, v_unidad_compra, COALESCE(v_presentacion_qty, 1),
           NULLIF(v_item.lote, ''), v_item.fecha_vencimiento,
           v_qty_base, v_qty_base, v_costo_base
         );
+        END IF;
 
         UPDATE public.recepcion_items
         SET codigo_catalogo = COALESCE(codigo_catalogo, lote)
@@ -412,6 +504,7 @@ BEGIN
       WHERE panaderia_id = v_prod.panaderia_id
         AND insumo_id = v_item.insumo_id
         AND cantidad_disponible > 0
+        AND (fecha_vencimiento IS NULL OR fecha_vencimiento >= CURRENT_DATE)
       ORDER BY fecha_vencimiento ASC NULLS LAST, created_at ASC
       FOR UPDATE
     LOOP
@@ -428,6 +521,9 @@ BEGIN
       );
       v_remaining := v_remaining - v_take;
     END LOOP;
+    IF v_remaining > 0 THEN
+      RAISE EXCEPTION 'Stock disponible no permite FEFO para %', v_item.insumo_id;
+    END IF;
   END LOOP;
 
   RETURN v_id;

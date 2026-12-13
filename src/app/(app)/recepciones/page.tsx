@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { Producto, Proveedor, Recepcion } from "@/types";
+import type { Producto, Proveedor, ProveedorInsumo, Recepcion } from "@/types";
 import { formatCOP } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -24,6 +24,7 @@ type DraftItem = {
   costo_unitario: string;
   lote: string;
   fecha_vencimiento: string;
+  proveedor_insumo_id: string;
 };
 
 const emptyItem = (): DraftItem => ({
@@ -34,6 +35,7 @@ const emptyItem = (): DraftItem => ({
   costo_unitario: "",
   lote: "",
   fecha_vencimiento: "",
+  proveedor_insumo_id: "",
 });
 
 type ProvForm = {
@@ -72,6 +74,7 @@ export default function RecepcionesPage() {
   const [recepciones, setRecepciones] = useState<Recepcion[]>([]);
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
   const [productos, setProductos] = useState<Producto[]>([]);
+  const [proveedorInsumos, setProveedorInsumos] = useState<ProveedorInsumo[]>([]);
   const [tab, setTab] = useState<"lista" | "nueva" | "proveedores" | "nuevo-proveedor">(
     canList ? "lista" : canCreate ? "nueva" : "proveedores",
   );
@@ -85,7 +88,7 @@ export default function RecepcionesPage() {
 
   async function loadAll(pid: string) {
     const supabase = createClient();
-    const [{ data: recs }, { data: provs }, { data: prods }] = await Promise.all([
+    const [{ data: recs }, { data: provs }, { data: prods }, { data: relaciones }] = await Promise.all([
       supabase
         .from("recepciones")
         .select("*, proveedores(*), recepcion_items(*)")
@@ -93,10 +96,12 @@ export default function RecepcionesPage() {
         .order("created_at", { ascending: false }),
       supabase.from("proveedores").select("*").eq("panaderia_id", pid).order("nombre"),
       supabase.from("productos").select("*").eq("panaderia_id", pid).order("nombre"),
+      supabase.from("proveedor_insumos").select("*").eq("panaderia_id", pid).eq("activo", true),
     ]);
     setRecepciones((recs as Recepcion[]) ?? []);
     setProveedores((provs as Proveedor[]) ?? []);
     setProductos((prods as Producto[]) ?? []);
+    setProveedorInsumos((relaciones as ProveedorInsumo[]) ?? []);
   }
 
   useEffect(() => {
@@ -106,6 +111,12 @@ export default function RecepcionesPage() {
     }, 0);
     return () => window.clearTimeout(timeoutId);
   }, [panaderiaId]);
+
+  function relacionProveedorInsumo(productoId: string, supplierId = proveedorId) {
+    return proveedorInsumos.find(
+      (relation) => relation.producto_id === productoId && relation.proveedor_id === supplierId,
+    ) ?? null;
+  }
 
   const totalEstimado = useMemo(
     () =>
@@ -184,18 +195,23 @@ export default function RecepcionesPage() {
           existing.cantidad_pedida = String(
             (Number(existing.cantidad_pedida) || 0) + line.quantity,
           );
-          if (line.unit_price > 0) existing.costo_unitario = String(line.unit_price);
+          const relacion = relacionProveedorInsumo(line.fk_product);
+          if (relacion?.costo_unitario != null) existing.costo_unitario = String(relacion.costo_unitario);
+          else if (line.unit_price > 0) existing.costo_unitario = String(line.unit_price);
+          existing.proveedor_insumo_id = relacion?.id ?? "";
           if (!existing.descripcion.trim()) existing.descripcion = line.name;
           continue;
         }
+        const relacion = relacionProveedorInsumo(line.fk_product);
         next.push({
           descripcion: line.name,
           producto_id: line.fk_product,
           cantidad_pedida: String(line.quantity),
           unidad: "unidad",
-          costo_unitario: String(line.unit_price || 0),
+          costo_unitario: String(relacion?.costo_unitario ?? line.unit_price ?? 0),
           lote: "",
           fecha_vencimiento: "",
+          proveedor_insumo_id: relacion?.id ?? "",
         });
       }
       return next.length > 0 ? next : [emptyItem()];
@@ -246,6 +262,7 @@ export default function RecepcionesPage() {
         cantidad_recibida: 0,
         unidad: i.unidad || "unidad",
         costo_unitario: i.costo_unitario,
+        proveedor_insumo_id: i.proveedor_insumo_id || null,
         lote: i.lote.trim() || null,
         fecha_vencimiento: i.fecha_vencimiento || null,
       })),
@@ -387,7 +404,27 @@ export default function RecepcionesPage() {
               <select
                 className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm"
                 value={proveedorId}
-                onChange={(e) => setProveedorId(e.target.value)}
+                onChange={(e) => {
+                  const nextProveedorId = e.target.value;
+                  setProveedorId(nextProveedorId);
+                  setItems((current) =>
+                    current.map((item) => {
+                      if (!item.producto_id) return item;
+                      const relation = proveedorInsumos.find(
+                        (row) => row.producto_id === item.producto_id && row.proveedor_id === nextProveedorId,
+                      );
+                      return {
+                        ...item,
+                        proveedor_insumo_id: relation?.id ?? "",
+                        costo_unitario:
+                          relation?.costo_unitario != null
+                            ? String(relation.costo_unitario)
+                            : item.costo_unitario,
+                        unidad: relation?.unidad_compra ?? item.unidad,
+                      };
+                    }),
+                  );
+                }}
               >
                 <option value="">— Sin proveedor —</option>
                 {proveedoresActivos.map((p) => (
@@ -428,14 +465,21 @@ export default function RecepcionesPage() {
                       onChange={(id, opt) => {
                         const next = [...items];
                         const selectedProduct = productos.find((producto) => producto.id === id);
+                        const relation = relacionProveedorInsumo(id);
                         next[idx] = {
                           ...item,
                           producto_id: id,
                           descripcion: opt?.label || item.descripcion,
+                          proveedor_insumo_id: relation?.id ?? "",
+                          costo_unitario:
+                            relation?.costo_unitario != null
+                              ? String(relation.costo_unitario)
+                              : item.costo_unitario,
                           unidad:
-                            selectedProduct?.unidad_compra && selectedProduct.unidades_por_presentacion
-                              ? selectedProduct.unidad_compra
-                              : selectedProduct?.unidad_base ?? item.unidad,
+                            relation?.unidad_compra
+                              ?? (selectedProduct?.unidad_compra && selectedProduct.unidades_por_presentacion
+                                ? selectedProduct.unidad_compra
+                                : selectedProduct?.unidad_base ?? item.unidad),
                         };
                         setItems(next);
                       }}

@@ -33,6 +33,7 @@ const productHeaders = [
   "stock_minimo",
   "producible",
   "pasa_cocina",
+  "orden",
   "unidad_base",
   "rendimiento_por_unidad",
   "merma_porcentaje",
@@ -52,12 +53,11 @@ const rawMaterialHeaders = [
   "unidad_compra",
   "unidades_por_presentacion",
   "factor_presentacion_base",
-  "rendimiento_por_unidad",
-  "merma_porcentaje",
   "disponible",
   "control_stock",
   "stock",
   "stock_minimo",
+  "lote_controlado",
 ];
 
 export function CatalogImporter({ kind, canImportCategories, onImportedAction }: Props) {
@@ -84,14 +84,14 @@ export function CatalogImporter({ kind, canImportCategories, onImportedAction }:
     const itemExamples =
       kind === "venta"
         ? [
-            ["Pan francés", "Panadería", 1500, "770000000001", "Sí", "No", "Sí", 100, 20, "Sí", "No", "unidad", 1, 0],
-            ["Gaseosa 350ml", "Bebidas", 3500, "770000000002", "Sí", "No", "Sí", 24, 6, "No", "No", "unidad", 1, 0],
-            ["Pastel de chocolate", "Pastelería", 18000, "770000000003", "Sí", "Sí", "Sí", 3, 1, "Sí", "Sí", "unidad", 1, 0],
+            ["Pan francés", "Panadería", 1500, "770000000001", "Sí", "No", "Sí", 100, 20, "Sí", "No", 10, "unidad", 1, 0],
+            ["Gaseosa 350ml", "Bebidas", 3500, "770000000002", "Sí", "No", "Sí", 24, 6, "No", "No", 20, "unidad", 1, 0],
+            ["Pastel de chocolate", "Pastelería", 18000, "770000000003", "Sí", "Sí", "Sí", 3, 1, "Sí", "Sí", 30, "porción", 1, 0],
           ]
         : [
-            ["Harina de trigo 50 kg", "Harinas del Valle", "Harinas", 98000, 490000, "770000000011", "17700000000114", "HT-2601", "2027-06-30", "kg", "bulto", 50, 50, 1, 0, "Sí", "Sí", 20, 5],
-            ["Azúcar blanca 25 kg", "Distribuciones Dulce", "Alimentos secos", 72000, 360000, "770000000012", "17700000000121", "AZ-2602", "2027-12-15", "kg", "bulto", 25, 25, 1, 0, "Sí", "Sí", 10, 3],
-            ["Mantequilla 500 g", "Lácteos Norte", "Lácteos", 8500, 102000, "770000000013", "17700000000138", "MT-2603", "2027-03-20", "g", "caja", 12, 500, 1, 0, "Sí", "Sí", 36, 12],
+            ["Harina de trigo 50 kg", "Harinas del Valle", "Harinas", 98000, 490000, "770000000011", "17700000000114", "HT-2601", "2027-06-30", "kg", "bulto", 50, 50, "Sí", "Sí", 20, 5, "Sí"],
+            ["Azúcar blanca 25 kg", "Distribuciones Dulce", "Alimentos secos", 72000, 360000, "770000000012", "17700000000121", "AZ-2602", "2027-12-15", "kg", "bulto", 25, 25, "Sí", "Sí", 10, 3, "Sí"],
+            ["Mantequilla 500 g", "Lácteos Norte", "Lácteos", 8500, 102000, "770000000013", "17700000000138", "MT-2603", "2027-03-20", "g", "caja", 12, 500, "Sí", "Sí", 36, 12, "Sí"],
           ];
     XLSX.utils.book_append_sheet(
       workbook,

@@ -11,6 +11,21 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 
+type Lote = {
+  id: string;
+  insumo_id: string;
+  proveedor_id?: string | null;
+  codigo_barras_ean13?: string | null;
+  codigo_barras_ean14?: string | null;
+  lote?: string | null;
+  fecha_vencimiento?: string | null;
+  cantidad_inicial: number;
+  cantidad_disponible: number;
+  unidad_compra?: string | null;
+  productos?: { nombre?: string } | null;
+  proveedores?: { nombre?: string } | null;
+};
+
 type Mov = {
   id: string;
   tipo: string;
@@ -41,6 +56,10 @@ export function InventarioClient({
   const [minVal, setMinVal] = useState("");
   const [movs, setMovs] = useState<Mov[]>([]);
   const [kardexProducto, setKardexProducto] = useState("");
+  const [lotes, setLotes] = useState<Lote[]>([]);
+  const [loteAjusteId, setLoteAjusteId] = useState<string | null>(null);
+  const [loteAjusteQty, setLoteAjusteQty] = useState("");
+  const [loteAjusteNotas, setLoteAjusteNotas] = useState("");
 
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -76,6 +95,18 @@ export function InventarioClient({
     setProductos((data as Producto[]) ?? []);
   }
 
+  async function loadLotes() {
+    if (!panaderiaId) return;
+    const supabase = createClient();
+    const { data } = await supabase
+      .from("insumo_lotes")
+      .select("*, productos(nombre), proveedores(nombre)")
+      .eq("panaderia_id", panaderiaId)
+      .gt("cantidad_disponible", 0)
+      .order("fecha_vencimiento", { ascending: true, nullsFirst: false });
+    setLotes((data as Lote[]) ?? []);
+  }
+
   async function loadKardex(productoId?: string) {
     if (!panaderiaId) return;
     const supabase = createClient();
@@ -92,6 +123,7 @@ export function InventarioClient({
 
   useEffect(() => {
     void loadKardex();
+    void loadLotes();
   }, [panaderiaId]);
 
   async function aplicarAjuste() {
@@ -118,6 +150,36 @@ export function InventarioClient({
     setMsg("Stock actualizado");
     await reload();
     await loadKardex(kardexProducto || undefined);
+  }
+
+  async function ajustarLote() {
+    if (!canAdjustStock || !loteAjusteId) return;
+    const qty = Number(loteAjusteQty);
+    if (!Number.isFinite(qty) || qty === 0) {
+      setMsg("Indica una cantidad distinta de 0 para el lote");
+      return;
+    }
+    const lote = lotes.find((item) => item.id === loteAjusteId);
+    if (!lote) return;
+    const supabase = createClient();
+    const { error } = await supabase.rpc("ajustar_stock", {
+      p_producto: lote.insumo_id,
+      p_cantidad: qty,
+      p_tipo: qty > 0 ? "entrada" : "ajuste",
+      p_referencia: lote.id,
+      p_notas: loteAjusteNotas.trim() || "Ajuste por lote",
+      p_lote_id: lote.id,
+    });
+    if (error) {
+      setMsg(error.message);
+      return;
+    }
+    setLoteAjusteId(null);
+    setLoteAjusteQty("");
+    setLoteAjusteNotas("");
+    setMsg("Lote actualizado");
+    await reload();
+    await loadLotes();
   }
 
   async function guardarMinimo() {
@@ -165,6 +227,80 @@ export function InventarioClient({
           <p className="text-2xl font-bold">{movs.length}</p>
         </Card>
       </div>
+
+      <Card className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle>Lotes disponibles</CardTitle>
+          <Badge color="info">FEFO por vencimiento</Badge>
+        </div>
+        {lotes.length === 0 ? (
+          <p className="text-sm text-stone-500">
+            No hay lotes disponibles. Las recepciones con lote aparecerán aquí.
+          </p>
+        ) : (
+          <ul className="divide-y">
+            {lotes.map((lote) => {
+              const vencido = lote.fecha_vencimiento
+                ? lote.fecha_vencimiento < new Date().toISOString().slice(0, 10)
+                : false;
+              return (
+                <li key={lote.id} className="py-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="font-medium">{lote.productos?.nombre ?? "Insumo"}</p>
+                      <p className="text-xs text-stone-500">
+                        Lote {lote.lote || "sin lote"}
+                        {lote.proveedores?.nombre ? ` · ${lote.proveedores.nombre}` : ""}
+                        {lote.codigo_barras_ean13 ? ` · EAN13 ${lote.codigo_barras_ean13}` : ""}
+                        {lote.codigo_barras_ean14 ? ` · EAN14 ${lote.codigo_barras_ean14}` : ""}
+                      </p>
+                      <p className="text-xs text-stone-500">
+                        Vence {lote.fecha_vencimiento || "sin fecha"}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge color={vencido ? "danger" : "success"}>
+                        {lote.cantidad_disponible} disponibles
+                      </Badge>
+                      {canAdjustStock && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setLoteAjusteId(lote.id);
+                            setLoteAjusteQty("");
+                            setLoteAjusteNotas("");
+                          }}
+                        >
+                          Ajustar
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {loteAjusteId === lote.id && (
+                    <div className="mt-3 grid gap-2 sm:grid-cols-[10rem_1fr_auto_auto]">
+                      <Input
+                        type="number"
+                        step="0.001"
+                        placeholder="+/− cantidad"
+                        value={loteAjusteQty}
+                        onChange={(e) => setLoteAjusteQty(e.target.value)}
+                      />
+                      <Input
+                        placeholder="Motivo"
+                        value={loteAjusteNotas}
+                        onChange={(e) => setLoteAjusteNotas(e.target.value)}
+                      />
+                      <Button size="sm" onClick={() => void ajustarLote()}>Aplicar</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setLoteAjusteId(null)}>Cancelar</Button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
 
       <Card className="space-y-3">
         <div className="flex flex-wrap items-end gap-3">

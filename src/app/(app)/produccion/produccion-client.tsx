@@ -350,13 +350,13 @@ export function ProduccionClient() {
                   </div>
                   <div>
                     {idx === 0 && (
-                      <label className="mb-1 block text-sm font-medium">Cantidad</label>
+                      <label className="mb-1 block text-sm font-medium">Número de tandas</label>
                     )}
                     <Input
                       type="number"
                       min="0.001"
                       step="0.001"
-                      placeholder="Cantidad"
+                      placeholder="Ej. 2 tandas"
                       value={line.cantidad}
                       onChange={(e) => {
                         const next = [...lineasTanda];
@@ -472,7 +472,7 @@ export function ProduccionClient() {
                         <p className="mt-1 text-xs text-stone-500">
                           {items
                             .slice(0, 3)
-                            .map((item) => `${item.insumo_nombre}: ${item.cantidad_por_unidad} ${item.unidad_base}`)
+                            .map((item) => `${item.insumo_nombre}: ${item.cantidad_por_unidad} ${item.unidad_base} por tanda`)
                             .join(" · ")}
                           {items.length > 3 ? ` · +${items.length - 3} más` : ""}
                         </p>
@@ -585,7 +585,7 @@ export function ProduccionClient() {
                     type="number"
                     min="0.001"
                     step="0.001"
-                    placeholder="Cantidad"
+                    placeholder="Cantidad por tanda"
                     value={line.cantidad_por_unidad}
                     onChange={(event) => {
                       const next = [...lineas];

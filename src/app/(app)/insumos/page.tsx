@@ -33,6 +33,7 @@ export default function InsumosPage() {
   const [unidadCompra, setUnidadCompra] = useState("");
   const [unidadesPorPresentacion, setUnidadesPorPresentacion] = useState("");
   const [factorPresentacionBase, setFactorPresentacionBase] = useState("");
+  const [loteControlado, setLoteControlado] = useState(false);
   const [stock, setStock] = useState("");
   const [unidades, setUnidades] = useState(() => resolveUnidades(panaderia.unidades_medida));
   const [mostrarUnidades, setMostrarUnidades] = useState(false);
@@ -82,6 +83,7 @@ export default function InsumosPage() {
         unidad_compra: normalizeUnidad(unidadCompra),
         unidades_por_presentacion: Number(unidadesPorPresentacion) || 1,
         factor_presentacion_base: Number(factorPresentacionBase) || 1,
+        lote_controlado: loteControlado,
         updated_at: new Date().toISOString(),
       };
       const { error } = await supabase
@@ -109,7 +111,7 @@ export default function InsumosPage() {
         unidad_compra: normalizeUnidad(unidadCompra),
         unidades_por_presentacion: Number(unidadesPorPresentacion) || 1,
         factor_presentacion_base: Number(factorPresentacionBase) || 1,
-        lote_controlado: false,
+        lote_controlado: loteControlado,
         orden: 0,
         control_stock: true,
         stock: canAdjustStock ? Number(stock) || 0 : 0,
@@ -148,6 +150,7 @@ export default function InsumosPage() {
     setUnidadCompra("");
     setUnidadesPorPresentacion("");
     setFactorPresentacionBase("");
+    setLoteControlado(false);
     setStock("");
     setEditId(null);
     await load();
@@ -169,6 +172,7 @@ export default function InsumosPage() {
     if (base || compra) setUnidades(resolveUnidades([...unidades, base, compra]));
     setUnidadesPorPresentacion(String(item.unidades_por_presentacion ?? 1));
     setFactorPresentacionBase(String(item.factor_presentacion_base ?? item.unidades_por_presentacion ?? 1));
+    setLoteControlado(!!item.lote_controlado);
     setCategoriaId(item.categoria_id);
     setStock(String(item.stock ?? 0));
     setMsg("");
@@ -187,6 +191,7 @@ export default function InsumosPage() {
     setUnidadCompra("");
     setUnidadesPorPresentacion("");
     setFactorPresentacionBase("");
+    setLoteControlado(false);
     setStock("");
     setCategoriaId("");
     setMsg("");
@@ -436,6 +441,14 @@ export default function InsumosPage() {
                 <option key={unidad} value={unidad}>{unidad}</option>
               ))}
             </select>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={loteControlado}
+                onChange={(e) => setLoteControlado(e.target.checked)}
+              />
+              Controlar lote y vencimiento
+            </label>
             <Input
               type="number"
               min="0.001"

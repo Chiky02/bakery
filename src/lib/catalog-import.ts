@@ -16,6 +16,7 @@ export type CatalogImportItem = {
   stock_minimo?: number;
   producible?: boolean;
   pasa_cocina?: boolean;
+  orden?: number;
   proveedor?: string;
   precio_unitario?: number;
   precio_presentacion?: number;
@@ -24,6 +25,7 @@ export type CatalogImportItem = {
   lote?: string;
   fecha_vencimiento?: string;
   unidad_base?: string;
+  lote_controlado?: boolean;
   unidad_compra?: string;
   unidades_por_presentacion?: number;
   factor_presentacion_base?: number;
@@ -213,12 +215,16 @@ export function parseCatalogWorkbook(
       }
     }
 
+    const orden = optionalNumber(readCell(row, ["orden", "orden de presentacion"]), "orden", rowNumber, result.errores);
+    if (orden !== undefined) item.orden = Number.isInteger(orden) ? orden : undefined;
+
     const booleanColumns = [
       ["disponible", ["disponible", "activo"]],
       ["encargable", ["encargable"]],
       ["control_stock", ["control stock", "controla stock"]],
       ["producible", ["producible"]],
       ["pasa_cocina", ["pasa cocina", "cocina"]],
+      ["lote_controlado", ["lote controlado", "control lote", "controla lote"]],
     ] as const;
     for (const [field, aliases] of booleanColumns) {
       const value = optionalBoolean(
