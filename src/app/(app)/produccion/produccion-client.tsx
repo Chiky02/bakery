@@ -8,11 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Plus, Save, Trash2 } from "lucide-react";
 
 type ProdRow = {
   id: string;
   nombre: string;
   stock?: number | null;
+  receta_count?: number;
 };
 
 type Registro = {
@@ -51,6 +53,7 @@ export function ProduccionClient() {
   const [notas, setNotas] = useState("");
   const [insumos, setInsumos] = useState<Insumo[]>([]);
   const [lineas, setLineas] = useState<RecetaLine[]>([]);
+  const [recetaExiste, setRecetaExiste] = useState(false);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -81,6 +84,7 @@ export function ProduccionClient() {
     }
     setInsumos(body.insumos ?? []);
     const items = (body.items ?? []) as { insumo_id: string; cantidad_por_unidad: number }[];
+    setRecetaExiste(items.length > 0);
     setLineas(
       items.length
         ? items.map((i) => ({
@@ -111,7 +115,12 @@ export function ProduccionClient() {
       productos.map((p) => ({
         id: p.id,
         label: p.nombre,
-        hint: p.stock != null ? `stock ${p.stock}` : undefined,
+        hint: [
+          p.stock != null ? `stock ${p.stock}` : "",
+          p.receta_count ? `${p.receta_count} insumo${p.receta_count === 1 ? "" : "s"}` : "sin receta",
+        ]
+          .filter(Boolean)
+          .join(" · "),
       })),
     [productos],
   );
@@ -175,8 +184,9 @@ export function ProduccionClient() {
 
   async function anularProduccion(registro: Registro) {
     if (!canCreate || registro.anulado) return;
-    const nota = window.prompt("Motivo de la anulación (opcional):")?.trim() || null;
-    if (nota === null) return;
+    const respuesta = window.prompt("Motivo de la anulación (opcional):");
+    if (respuesta === null) return;
+    const nota = respuesta.trim() || null;
     setError("");
     setMsg("");
     const res = await fetch(`/api/produccion/${registro.id}/anular`, {
@@ -204,6 +214,14 @@ export function ProduccionClient() {
         insumo_id: l.insumo_id,
         cantidad_por_unidad: Number(l.cantidad_por_unidad),
       }));
+    if (items.length === 0) {
+      setError("Agrega al menos un insumo válido a la receta.");
+      return;
+    }
+    if (new Set(items.map((item) => item.insumo_id)).size !== items.length) {
+      setError("No repitas el mismo insumo. Usa una sola línea y ajusta su cantidad.");
+      return;
+    }
     setLoading(true);
     const res = await fetch("/api/produccion/recetas", {
       method: "PUT",
@@ -217,7 +235,27 @@ export function ProduccionClient() {
       return;
     }
     setMsg("Receta guardada. Al producir se descontarán estos insumos.");
-    await loadReceta(productoId);
+    await Promise.all([load(), loadReceta(productoId)]);
+  }
+
+  async function eliminarReceta() {
+    if (!canRecipes || !productoId || !recetaExiste) return;
+    if (!confirm("¿Eliminar la receta completa? La producción futura no descontará estos insumos.")) {
+      return;
+    }
+    setLoading(true);
+    const res = await fetch(`/api/produccion/recetas?producto_id=${encodeURIComponent(productoId)}`, {
+      method: "DELETE",
+    });
+    const body = await res.json().catch(() => ({}));
+    setLoading(false);
+    if (!res.ok) {
+      setError(body.error ?? "No se pudo eliminar la receta");
+      return;
+    }
+    setError("");
+    setMsg("Receta eliminada");
+    await Promise.all([load(), loadReceta(productoId)]);
   }
 
   const tabs: { id: Tab; label: string; show: boolean }[] = [
@@ -390,10 +428,15 @@ export function ProduccionClient() {
 
       {tab === "receta" && (
         <Card className="space-y-3">
-          <CardTitle>Receta por unidad</CardTitle>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle>Receta por unidad</CardTitle>
+            <Badge color={recetaExiste ? "success" : "warning"}>
+              {recetaExiste ? "Receta configurada" : "Sin receta"}
+            </Badge>
+          </div>
           <p className="text-sm text-stone-500">
-            Cantidad de cada insumo en su unidad base que se gasta por 1 unidad producida. Si no hay receta, solo sube
-            el stock del producto.
+            Registra cuánto consume cada insumo en su unidad base por unidad producida. Sin receta,
+            la producción solo incrementa el producto terminado.
           </p>
           {productos.length === 0 ? (
             <p className="text-sm text-stone-500">Primero marca productos como producibles.</p>
@@ -404,7 +447,12 @@ export function ProduccionClient() {
                 value={productoId}
                 allowEmpty={false}
                 placeholder="Buscar producto de la receta…"
-                onChange={(id) => setProductoId(id)}
+                onChange={(id) => {
+                  setProductoId(id);
+                  setRecetaExiste(false);
+                  setError("");
+                  setMsg("");
+                }}
               />
               {lineas.map((line, idx) => (
                 <div key={idx} className="grid gap-2 sm:grid-cols-[1fr_8rem_auto]">
@@ -438,9 +486,11 @@ export function ProduccionClient() {
                     <Button
                       type="button"
                       variant="ghost"
+                      title="Quitar insumo"
+                      aria-label="Quitar insumo de la receta"
                       onClick={() => setLineas(lineas.filter((_, i) => i !== idx))}
                     >
-                      Quitar
+                      <Trash2 className="h-4 w-4" />
                     </Button>
                   )}
                 </div>
@@ -453,12 +503,27 @@ export function ProduccionClient() {
                     onClick={() =>
                       setLineas([...lineas, { insumo_id: "", cantidad_por_unidad: "" }])
                     }
+                    className="gap-2"
                   >
+                    <Plus className="h-4 w-4" />
                     Agregar insumo
                   </Button>
-                  <Button type="submit" disabled={loading}>
+                  <Button type="submit" disabled={loading} className="gap-2">
+                    <Save className="h-4 w-4" />
                     {loading ? "Guardando…" : "Guardar receta"}
                   </Button>
+                  {recetaExiste && (
+                    <Button
+                      type="button"
+                      variant="danger"
+                      className="gap-2"
+                      disabled={loading}
+                      onClick={() => void eliminarReceta()}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      Eliminar receta
+                    </Button>
+                  )}
                 </div>
               )}
               {!canRecipes && (

@@ -19,7 +19,7 @@ export async function GET() {
   if (result instanceof NextResponse) return result;
   const { ctx, supabase } = result;
 
-  const [{ data: registros, error: regErr }, { data: productos, error: prodErr }] =
+  const [{ data: registros, error: regErr }, { data: productos, error: prodErr }, { data: recetas, error: recetasErr }] =
     await Promise.all([
       supabase
         .from("produccion_registros")
@@ -33,14 +33,26 @@ export async function GET() {
         .eq("panaderia_id", ctx.panaderia.id)
         .eq("producible", true)
         .order("nombre"),
+      supabase
+        .from("receta_items")
+        .select("producto_id")
+        .eq("panaderia_id", ctx.panaderia.id),
     ]);
 
   if (regErr) return NextResponse.json({ error: regErr.message }, { status: 400 });
   if (prodErr) return NextResponse.json({ error: prodErr.message }, { status: 400 });
+  if (recetasErr) return NextResponse.json({ error: recetasErr.message }, { status: 400 });
+
+  const recetaCounts = new Map<string, number>();
+  for (const receta of recetas ?? []) {
+    recetaCounts.set(receta.producto_id, (recetaCounts.get(receta.producto_id) ?? 0) + 1);
+  }
 
   return NextResponse.json({
     registros: registros ?? [],
-    productos: (productos ?? []).filter((p) => (p.tipo ?? "venta") !== "materia_prima"),
+    productos: (productos ?? [])
+      .filter((p) => (p.tipo ?? "venta") !== "materia_prima")
+      .map((p) => ({ ...p, receta_count: recetaCounts.get(p.id) ?? 0 })),
     puede_registrar: hasPermiso("produccion_crear", ctx.permisos, ctx.rol),
     puede_recetas: hasPermiso("produccion_recetas", ctx.permisos, ctx.rol),
   });

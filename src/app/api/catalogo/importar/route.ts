@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireApiContext } from "@/lib/api-context";
 import { hasPermiso } from "@/lib/permissions";
+import { normalizeUnidad } from "@/lib/unidades-medida";
 
 const itemSchema = z.object({
   fila: z.number().int().positive(),
@@ -274,11 +275,11 @@ export async function POST(request: Request) {
             : existing?.precio_presentacion ?? null,
         unidad_base:
           body.tipo === "materia_prima"
-            ? item.unidad_base ?? existing?.unidad_base ?? "unidad"
+            ? normalizeUnidad(item.unidad_base ?? existing?.unidad_base ?? "unidad")
             : existing?.unidad_base ?? "unidad",
         unidad_compra:
           body.tipo === "materia_prima"
-            ? item.unidad_compra ?? existing?.unidad_compra ?? null
+            ? normalizeUnidad(item.unidad_compra ?? existing?.unidad_compra ?? "unidad")
             : existing?.unidad_compra ?? null,
         unidades_por_presentacion:
           body.tipo === "materia_prima"
@@ -363,8 +364,8 @@ export async function POST(request: Request) {
           codigo_barras_ean13: item.codigo_barras_ean13 ?? item.codigo_barras ?? null,
           codigo_barras_ean14: item.codigo_barras_ean14 ?? null,
           presentacion: item.unidad_compra ?? null,
-          unidad_base: item.unidad_base ?? null,
-          unidad_compra: item.unidad_compra ?? null,
+          unidad_base: item.unidad_base ? normalizeUnidad(item.unidad_base) : null,
+          unidad_compra: item.unidad_compra ? normalizeUnidad(item.unidad_compra) : null,
           unidades_por_presentacion: item.unidades_por_presentacion ?? 1,
           costo_unitario: item.precio_unitario ?? null,
           costo_presentacion: item.precio_presentacion ?? null,

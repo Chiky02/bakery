@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Categoria, Producto } from "@/types";
+import { normalizeUnidad, resolveUnidades } from "@/lib/unidades-medida";
 import { useBakery, useBakeryId } from "@/lib/use-bakery-id";
 import { hasPermiso } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
@@ -10,28 +11,32 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { CatalogImporter } from "@/components/app/catalog-importer";
-import { Pencil } from "lucide-react";
+import { ArrowLeft, Pencil, Settings2, Trash2, Plus } from "lucide-react";
 import { formatCOP } from "@/lib/format";
 
 export default function InsumosPage() {
   const { panaderiaId } = useBakeryId();
-  const { permisos, rol } = useBakery();
+  const { permisos, rol, panaderia, plataformaAdmin } = useBakery();
   const canList = hasPermiso("insumos", permisos, rol);
   const canCreate = hasPermiso("insumos_crear", permisos, rol);
   const canCategorias = hasPermiso("productos_categorias", permisos, rol);
   const canAdjustStock = hasPermiso("inventario_ajustar", permisos, rol);
+  const canManageUnidades = rol === "dueno" || rol === "admin" || plataformaAdmin;
   const [items, setItems] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [nombre, setNombre] = useState("");
   const [barras, setBarras] = useState("");
   const [ean14, setEan14] = useState("");
-  const [precioUnitario, setPrecioUnitario] = useState("0");
-  const [precioPresentacion, setPrecioPresentacion] = useState("0");
-  const [unidadBase, setUnidadBase] = useState("unidad");
-  const [unidadCompra, setUnidadCompra] = useState("unidad");
-  const [unidadesPorPresentacion, setUnidadesPorPresentacion] = useState("1");
-  const [factorPresentacionBase, setFactorPresentacionBase] = useState("1");
-  const [stock, setStock] = useState("0");
+  const [precioUnitario, setPrecioUnitario] = useState("");
+  const [precioPresentacion, setPrecioPresentacion] = useState("");
+  const [unidadBase, setUnidadBase] = useState("");
+  const [unidadCompra, setUnidadCompra] = useState("");
+  const [unidadesPorPresentacion, setUnidadesPorPresentacion] = useState("");
+  const [factorPresentacionBase, setFactorPresentacionBase] = useState("");
+  const [stock, setStock] = useState("");
+  const [unidades, setUnidades] = useState(() => resolveUnidades(panaderia.unidades_medida));
+  const [mostrarUnidades, setMostrarUnidades] = useState(false);
+  const [nuevaUnidad, setNuevaUnidad] = useState("");
   const [categoriaId, setCategoriaId] = useState("");
   const [editId, setEditId] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
@@ -51,8 +56,7 @@ export default function InsumosPage() {
     ]);
     setCategorias((cats as Categoria[]) ?? []);
     setItems((prods as Producto[]) ?? []);
-    if (!categoriaId && cats?.[0]) setCategoriaId(cats[0].id);
-  }, [panaderiaId, categoriaId]);
+  }, [panaderiaId]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -63,7 +67,7 @@ export default function InsumosPage() {
 
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
-    if (!canCreate || !panaderiaId || !nombre.trim() || !categoriaId) return;
+    if (!canCreate || !panaderiaId || !nombre.trim() || !categoriaId || !unidadBase || !unidadCompra) return;
     const supabase = createClient();
 
     if (editId) {
@@ -72,10 +76,10 @@ export default function InsumosPage() {
         categoria_id: categoriaId,
         codigo_barras: barras.trim() || null,
         codigo_barras_ean14: ean14.trim() || null,
-        precio_unitario: Number(precioUnitario) || null,
-        precio_presentacion: Number(precioPresentacion) || null,
-        unidad_base: unidadBase.trim() || "unidad",
-        unidad_compra: unidadCompra.trim() || "unidad",
+        precio_unitario: precioUnitario === "" ? null : Number(precioUnitario),
+        precio_presentacion: precioPresentacion === "" ? null : Number(precioPresentacion),
+        unidad_base: normalizeUnidad(unidadBase),
+        unidad_compra: normalizeUnidad(unidadCompra),
         unidades_por_presentacion: Number(unidadesPorPresentacion) || 1,
         factor_presentacion_base: Number(factorPresentacionBase) || 1,
         updated_at: new Date().toISOString(),
@@ -99,10 +103,10 @@ export default function InsumosPage() {
         tipo: "materia_prima" as const,
         codigo_barras: barras.trim() || null,
         codigo_barras_ean14: ean14.trim() || null,
-        precio_unitario: Number(precioUnitario) || null,
-        precio_presentacion: Number(precioPresentacion) || null,
-        unidad_base: unidadBase.trim() || "unidad",
-        unidad_compra: unidadCompra.trim() || "unidad",
+        precio_unitario: precioUnitario === "" ? null : Number(precioUnitario),
+        precio_presentacion: precioPresentacion === "" ? null : Number(precioPresentacion),
+        unidad_base: normalizeUnidad(unidadBase),
+        unidad_compra: normalizeUnidad(unidadCompra),
         unidades_por_presentacion: Number(unidadesPorPresentacion) || 1,
         factor_presentacion_base: Number(factorPresentacionBase) || 1,
         lote_controlado: false,
@@ -138,11 +142,13 @@ export default function InsumosPage() {
     setNombre("");
     setBarras("");
     setEan14("");
-    setPrecioUnitario("0");
-    setPrecioPresentacion("0");
-    setUnidadCompra("unidad");
-    setUnidadesPorPresentacion("1");
-    setStock("0");
+    setPrecioUnitario("");
+    setPrecioPresentacion("");
+    setUnidadBase("");
+    setUnidadCompra("");
+    setUnidadesPorPresentacion("");
+    setFactorPresentacionBase("");
+    setStock("");
     setEditId(null);
     await load();
     if (canList) setTab("listado");
@@ -154,10 +160,13 @@ export default function InsumosPage() {
     setNombre(item.nombre);
     setBarras(item.codigo_barras ?? "");
     setEan14(item.codigo_barras_ean14 ?? "");
-    setPrecioUnitario(String(item.precio_unitario ?? 0));
-    setPrecioPresentacion(String(item.precio_presentacion ?? 0));
-    setUnidadBase(item.unidad_base ?? "unidad");
-    setUnidadCompra(item.unidad_compra ?? "unidad");
+    setPrecioUnitario(item.precio_unitario == null ? "" : String(item.precio_unitario));
+    setPrecioPresentacion(item.precio_presentacion == null ? "" : String(item.precio_presentacion));
+    const base = normalizeUnidad(item.unidad_base ?? "");
+    const compra = normalizeUnidad(item.unidad_compra ?? "");
+    setUnidadBase(base);
+    setUnidadCompra(compra);
+    if (base || compra) setUnidades(resolveUnidades([...unidades, base, compra]));
     setUnidadesPorPresentacion(String(item.unidades_por_presentacion ?? 1));
     setFactorPresentacionBase(String(item.factor_presentacion_base ?? item.unidades_por_presentacion ?? 1));
     setCategoriaId(item.categoria_id);
@@ -172,16 +181,62 @@ export default function InsumosPage() {
     setNombre("");
     setBarras("");
     setEan14("");
-    setPrecioUnitario("0");
-    setPrecioPresentacion("0");
-    setUnidadBase("unidad");
-    setUnidadCompra("unidad");
-    setUnidadesPorPresentacion("1");
-    setFactorPresentacionBase("1");
-    setStock("0");
-    setCategoriaId(categorias[0]?.id ?? "");
+    setPrecioUnitario("");
+    setPrecioPresentacion("");
+    setUnidadBase("");
+    setUnidadCompra("");
+    setUnidadesPorPresentacion("");
+    setFactorPresentacionBase("");
+    setStock("");
+    setCategoriaId("");
     setMsg("");
     setTab("crear");
+  }
+
+  async function guardarUnidades(next: string[]) {
+    if (!panaderiaId || !canManageUnidades) return false;
+    const normalized = resolveUnidades(next);
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("panaderias")
+      .update({ unidades_medida: normalized, updated_at: new Date().toISOString() })
+      .eq("id", panaderiaId);
+    if (error) {
+      setMsg(error.message);
+      return false;
+    }
+    setUnidades(normalized);
+    return true;
+  }
+
+  async function crearUnidad() {
+    const unidad = normalizeUnidad(nuevaUnidad);
+    if (!unidad) {
+      setMsg("Escribe el nombre de la unidad");
+      return;
+    }
+    if (unidades.includes(unidad)) {
+      setMsg(`La unidad "${unidad}" ya existe`);
+      return;
+    }
+    if (await guardarUnidades([...unidades, unidad])) {
+      setNuevaUnidad("");
+      setMsg(`Unidad ${unidad} creada`);
+    }
+  }
+
+  async function borrarUnidad(unidad: string) {
+    const enUso = items.some(
+      (item) =>
+        normalizeUnidad(item.unidad_base ?? "") === unidad ||
+        normalizeUnidad(item.unidad_compra ?? "") === unidad,
+    );
+    if (enUso) {
+      setMsg(`No puedes borrar ${unidad}: hay insumos que la usan`);
+      return;
+    }
+    if (!confirm(`¿Borrar la unidad ${unidad}?`)) return;
+    await guardarUnidades(unidades.filter((item) => item !== unidad));
   }
 
   async function ajustar(id: string, delta: number) {
@@ -225,8 +280,20 @@ export default function InsumosPage() {
               onImportedAction={() => void load()}
             />
           )}
+          {canManageUnidades && (
+            <Button
+              type="button"
+              variant="secondary"
+              className="gap-2"
+              onClick={() => setMostrarUnidades((current) => !current)}
+            >
+              <Settings2 className="h-4 w-4" />
+              Unidades
+            </Button>
+          )}
           {tab === "listado" && canCreate && (
-            <Button type="button" onClick={nuevoInsumo}>
+            <Button type="button" className="gap-2" onClick={nuevoInsumo}>
+              <Plus className="h-4 w-4" />
               Nuevo insumo
             </Button>
           )}
@@ -261,6 +328,53 @@ export default function InsumosPage() {
           </button>
         )}
       </div>
+
+      {mostrarUnidades && canManageUnidades && (
+        <Card className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle>Unidades de materia prima</CardTitle>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setMostrarUnidades(false)}>
+              Cerrar
+            </Button>
+          </div>
+          <p className="text-xs text-stone-500">
+            Las unidades se guardan en una forma única; kilogramo, kilo y kg quedan como kg.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {unidades.map((unidad) => (
+              <div key={unidad} className="flex items-center gap-1 rounded-md border px-2 py-1 text-sm">
+                <span>{unidad}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  title={`Borrar ${unidad}`}
+                  aria-label={`Borrar unidad ${unidad}`}
+                  onClick={() => void borrarUnidad(unidad)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <Input
+              placeholder="Nueva unidad, ej. bote o kilo"
+              value={nuevaUnidad}
+              onChange={(event) => setNuevaUnidad(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void crearUnidad();
+                }
+              }}
+            />
+            <Button type="button" className="gap-1" onClick={() => void crearUnidad()}>
+              <Plus className="h-4 w-4" /> Agregar
+            </Button>
+          </div>
+        </Card>
+      )}
 
       {tab === "crear" && canCreate && (
         <Card className="w-full space-y-3">
@@ -298,16 +412,30 @@ export default function InsumosPage() {
               value={precioPresentacion}
               onChange={(e) => setPrecioPresentacion(e.target.value)}
             />
-            <Input
-              placeholder="Unidad base (kg, g, unidad…)"
+            <select
+              className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
               value={unidadBase}
               onChange={(e) => setUnidadBase(e.target.value)}
-            />
-            <Input
-              placeholder="Unidad de compra (bulto, caja…)"
+              required
+              aria-label="Unidad base"
+            >
+              <option value="">Unidad base</option>
+              {unidades.map((unidad) => (
+                <option key={unidad} value={unidad}>{unidad}</option>
+              ))}
+            </select>
+            <select
+              className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
               value={unidadCompra}
               onChange={(e) => setUnidadCompra(e.target.value)}
-            />
+              required
+              aria-label="Unidad de compra"
+            >
+              <option value="">Unidad de compra</option>
+              {unidades.map((unidad) => (
+                <option key={unidad} value={unidad}>{unidad}</option>
+              ))}
+            </select>
             <Input
               type="number"
               min="0.001"
@@ -336,8 +464,11 @@ export default function InsumosPage() {
             <select
               className="rounded-lg border px-3 py-2 text-sm"
               value={categoriaId}
+              required
               onChange={(e) => setCategoriaId(e.target.value)}
+              aria-label="Categoría"
             >
+              <option value="">Categoría</option>
               {categorias.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.nombre}
@@ -351,13 +482,15 @@ export default function InsumosPage() {
             <Button
               type="button"
               variant="ghost"
+              className="gap-2"
               onClick={() => {
                 setEditId(null);
                 setMsg("");
                 setTab("listado");
               }}
             >
-              Volver al listado
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              Listado
             </Button>
           )}
         </Card>
@@ -392,7 +525,7 @@ export default function InsumosPage() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge color="info">Stock {i.stock ?? 0}</Badge>
+                  <Badge color="info">Stock {i.stock ?? 0} {i.unidad_base ?? "unidad"}</Badge>
                   {canAdjustStock && (
                     <>
                       <Button size="sm" variant="secondary" onClick={() => ajustar(i.id, 1)}>

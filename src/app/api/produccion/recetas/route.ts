@@ -50,6 +50,34 @@ export async function GET(request: Request) {
   });
 }
 
+export async function DELETE(request: Request) {
+  const result = await requireApiFeature("produccion");
+  if (result instanceof NextResponse) return result;
+  const { ctx, supabase } = result;
+
+  if (!hasPermiso("produccion_recetas", ctx.permisos, ctx.rol)) {
+    return NextResponse.json(
+      { error: "No tienes permiso para eliminar recetas" },
+      { status: 403 },
+    );
+  }
+
+  const productoId = new URL(request.url).searchParams.get("producto_id");
+  if (!productoId || !/^[0-9a-f-]{36}$/i.test(productoId)) {
+    return NextResponse.json({ error: "Falta un producto válido" }, { status: 400 });
+  }
+
+  const { error } = await supabase.rpc("guardar_receta", {
+    p_producto: productoId,
+    p_items: [],
+  });
+  if (error) {
+    return NextResponse.json({ error: error.message ?? "No se pudo eliminar la receta" }, { status: 400 });
+  }
+
+  return NextResponse.json({ ok: true });
+}
+
 export async function PUT(request: Request) {
   const result = await requireApiFeature("produccion");
   if (result instanceof NextResponse) return result;

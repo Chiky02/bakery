@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveUnidades, UNIDADES_MEDIDA_DEFAULT } from "./unidades-medida";
+import { normalizeUnidad, resolveUnidades, UNIDADES_MEDIDA_DEFAULT } from "./unidades-medida";
 
 describe("resolveUnidades", () => {
   it("usa defaults si no hay custom", () => {
@@ -7,7 +7,16 @@ describe("resolveUnidades", () => {
     expect(resolveUnidades([])).toEqual([...UNIDADES_MEDIDA_DEFAULT]);
   });
 
-  it("deduplica case-insensitive y recorta", () => {
-    expect(resolveUnidades([" Kg ", "kg", "Bolsa"])).toEqual(["Kg", "Bolsa"]);
+  it("deduplica aliases, mayúsculas y acentos", () => {
+    expect(resolveUnidades([" Kg ", "kg", "kilogramo", "Bolsa", "Gramos"])).toEqual([
+      "kg",
+      "bolsa",
+      "g",
+    ]);
+  });
+
+  it("normaliza equivalencias conocidas", () => {
+    expect(normalizeUnidad("KILOGRAMO")).toBe("kg");
+    expect(normalizeUnidad("Lítros")).toBe("litro");
   });
 });

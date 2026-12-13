@@ -1,4 +1,5 @@
 import * as XLSX from "@e965/xlsx";
+import { normalizeUnidad } from "@/lib/unidades-medida";
 
 export type CatalogImportKind = "venta" | "materia_prima";
 
@@ -169,7 +170,7 @@ export function parseCatalogWorkbook(
     }
 
     const unidadBase = text(readCell(row, ["unidad base"]));
-    if (unidadBase) item.unidad_base = unidadBase;
+    if (unidadBase) item.unidad_base = normalizeUnidad(unidadBase);
     const rendimiento = optionalNumber(readCell(row, ["rendimiento por unidad"]), "rendimiento por unidad", rowNumber, result.errores);
     if (rendimiento !== undefined) item.rendimiento_por_unidad = rendimiento;
     const merma = optionalNumber(readCell(row, ["merma porcentaje", "merma %"]), "merma porcentaje", rowNumber, result.errores);
@@ -196,9 +197,9 @@ export function parseCatalogWorkbook(
       const vencimiento = excelDate(fechaVencimiento);
       if (vencimiento) item.fecha_vencimiento = vencimiento;
       const unidadBase = text(readCell(row, ["unidad base"]));
-      if (unidadBase) item.unidad_base = unidadBase;
+      if (unidadBase) item.unidad_base = normalizeUnidad(unidadBase);
       const unidadCompra = text(readCell(row, ["unidad compra", "presentacion"]));
-      if (unidadCompra) item.unidad_compra = unidadCompra;
+      if (unidadCompra) item.unidad_compra = normalizeUnidad(unidadCompra);
       const unidadesPorPresentacion = optionalNumber(readCell(row, ["unidades por presentacion", "contenido"]), "unidades por presentacion", rowNumber, result.errores);
       if (unidadesPorPresentacion !== undefined) item.unidades_por_presentacion = unidadesPorPresentacion;
       const factorBase = optionalNumber(readCell(row, ["factor presentacion base", "factor conversion"]), "factor presentacion base", rowNumber, result.errores);
