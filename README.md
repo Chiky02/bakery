@@ -20,6 +20,8 @@ npm run db:push
 
 Eso aplica `supabase/migrations/*` al proyecto remoto. Luego `npm run seed`.
 
+Antes de operar, copia `.env.example` a `.env` y completa las claves. La arquitectura y los procedimientos de respaldo, despliegue y recuperación están en `docs/arquitectura.md` y `docs/operacion.md`.
+
 ### Seguridad
 
 - RLS por panadería (`miembros` + helpers `is_member` / `has_rol`)

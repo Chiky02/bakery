@@ -32,6 +32,9 @@ type ProductForm = {
   stock_minimo: string;
   orden: string;
   codigo_barras: string;
+  unidad_base: string;
+  rendimiento_por_unidad: string;
+  merma_porcentaje: string;
 };
 
 const emptyProduct = (categoriaId = ""): ProductForm => ({
@@ -47,6 +50,9 @@ const emptyProduct = (categoriaId = ""): ProductForm => ({
   stock_minimo: "0",
   orden: "0",
   codigo_barras: "",
+  unidad_base: "unidad",
+  rendimiento_por_unidad: "1",
+  merma_porcentaje: "0",
 });
 
 const selectClass =
@@ -147,6 +153,11 @@ export default function ProductosPage() {
       stock_minimo: Number(form.stock_minimo) || 0,
       orden: Number(form.orden) || 0,
       codigo_barras: form.codigo_barras.trim() || null,
+      unidad_base: form.unidad_base.trim() || "unidad",
+      rendimiento_por_unidad: form.producible ? Number(form.rendimiento_por_unidad) || 1 : 1,
+      merma_porcentaje: form.producible
+        ? Math.min(100, Math.max(0, Number(form.merma_porcentaje) || 0))
+        : 0,
       tipo: "venta" as const,
       updated_at: new Date().toISOString(),
     };
@@ -241,6 +252,9 @@ export default function ProductosPage() {
       stock_minimo: String(p.stock_minimo ?? 0),
       orden: String(p.orden),
       codigo_barras: p.codigo_barras ?? "",
+      unidad_base: p.unidad_base ?? "unidad",
+      rendimiento_por_unidad: String(p.rendimiento_por_unidad ?? 1),
+      merma_porcentaje: String(p.merma_porcentaje ?? 0),
     });
     setTab("crear");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -393,7 +407,7 @@ export default function ProductosPage() {
             <CatalogImporter
               kind="venta"
               canImportCategories={canCategorias}
-              onImported={() => void load()}
+              onImportedAction={() => void load()}
             />
           )}
           {tab === "listado" && canCreate && (
@@ -582,6 +596,34 @@ export default function ProductosPage() {
               />
               Se produce en el local (pan, galletas…)
             </label>
+            {form.producible && (
+              <>
+                <Input
+                  placeholder="Unidad base (unidad, porción, kg…)"
+                  value={form.unidad_base}
+                  onChange={(e) => setForm({ ...form, unidad_base: e.target.value })}
+                />
+                <Input
+                  type="number"
+                  min="0.001"
+                  step="0.001"
+                  placeholder="Rendimiento por tanda"
+                  value={form.rendimiento_por_unidad}
+                  onChange={(e) =>
+                    setForm({ ...form, rendimiento_por_unidad: e.target.value })
+                  }
+                />
+                <Input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  placeholder="Merma (%)"
+                  value={form.merma_porcentaje}
+                  onChange={(e) => setForm({ ...form, merma_porcentaje: e.target.value })}
+                />
+              </>
+            )}
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"

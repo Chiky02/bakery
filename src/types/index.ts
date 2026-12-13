@@ -121,6 +121,18 @@ export type Producto = {
   disponible: boolean;
   orden: number;
   codigo_barras?: string | null;
+  codigo_barras_ean14?: string | null;
+  precio_unitario?: number | null;
+  precio_presentacion?: number | null;
+  unidad_base?: string;
+  unidad_compra?: string | null;
+  unidades_por_presentacion?: number;
+  factor_presentacion_base?: number;
+  rendimiento_por_unidad?: number;
+  merma_porcentaje?: number;
+  lote_controlado?: boolean;
+  vida_util_dias?: number | null;
+  proveedor_preferido_id?: string | null;
   tipo?: ProductoTipo;
   encargable?: boolean;
   stock?: number;
@@ -277,6 +289,26 @@ export type Notificacion = {
   created_at: string;
 };
 
+export type ProveedorInsumo = {
+  id: string;
+  panaderia_id: string;
+  proveedor_id: string;
+  producto_id: string;
+  codigo_catalogo: string | null;
+  nombre_catalogo: string | null;
+  codigo_barras_ean13: string | null;
+  codigo_barras_ean14: string | null;
+  presentacion: string | null;
+  unidad_compra: string | null;
+  unidades_por_presentacion: number;
+  costo_unitario: number | null;
+  costo_presentacion: number | null;
+  tiempo_entrega_dias: number | null;
+  cantidad_minima: number;
+  activo: boolean;
+  preferido: boolean;
+};
+
 export type RecepcionItem = {
   id: string;
   recepcion_id: string;
@@ -286,6 +318,10 @@ export type RecepcionItem = {
   cantidad_recibida: number;
   unidad: string;
   costo_unitario: number;
+  lote?: string | null;
+  fecha_vencimiento?: string | null;
+  codigo_catalogo?: string | null;
+  proveedor_insumo_id?: string | null;
   productos?: Producto;
 };
 

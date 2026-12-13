@@ -50,10 +50,14 @@ export async function updateSession(request: NextRequest) {
     path === "/encargar" ||
     path === "/aceptar-terminos" ||
     path.startsWith("/qr") ||
+    path === "/api/health" ||
     path.startsWith("/api/qr") ||
     path.startsWith("/api/public");
 
   if (!user && !isPublic && !path.startsWith("/api/auth")) {
+    if (path.startsWith("/api")) {
+      return NextResponse.json({ error: "No autenticado" }, { status: 401 });
+    }
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);

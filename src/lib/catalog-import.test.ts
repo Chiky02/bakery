@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import * as XLSX from "xlsx";
+import * as XLSX from "@e965/xlsx";
 import { parseCatalogWorkbook } from "./catalog-import";
 
 function workbookBuffer(sheets: Record<string, unknown[][]>) {
@@ -39,6 +39,38 @@ describe("parseCatalogWorkbook", () => {
     ]);
     expect(parsed.categorias).toEqual([
       { fila: 2, nombre: "Panadería", medida: "unidad" },
+    ]);
+  });
+
+  it("parses raw material supplier, pricing, barcodes and lot fields", () => {
+    const file = workbookBuffer({
+      Insumos: [
+        ["Nombre", "Proveedor", "Categoría", "Precio unitario", "Precio caja", "Código barras EAN 13", "Código barras EAN 14", "Lote", "FV", "Unidad compra", "Unidades por presentación", "Stock"],
+        ["Harina 50kg", "Harinas del Valle", "Harinas", 98000, 490000, "770000000011", "17700000000114", "HT-2601", "2027-06-30", "bulto", 50, 20],
+      ],
+    });
+
+    const parsed = parseCatalogWorkbook(file, "materia_prima");
+
+    expect(parsed.errores).toEqual([]);
+    expect(parsed.items).toEqual([
+      {
+        fila: 2,
+        nombre: "Harina 50kg",
+        categoria: "Harinas",
+        control_stock: true,
+        proveedor: "Harinas del Valle",
+        precio_unitario: 98000,
+        precio_presentacion: 490000,
+        codigo_barras_ean13: "770000000011",
+        codigo_barras: "770000000011",
+        codigo_barras_ean14: "17700000000114",
+        lote: "HT-2601",
+        fecha_vencimiento: "2027-06-30",
+        unidad_compra: "bulto",
+        unidades_por_presentacion: 50,
+        stock: 20,
+      },
     ]);
   });
 

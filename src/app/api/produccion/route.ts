@@ -23,7 +23,7 @@ export async function GET() {
     await Promise.all([
       supabase
         .from("produccion_registros")
-        .select("id, producto_id, cantidad, notas, creado_por, created_at, productos(nombre)")
+        .select("id, producto_id, cantidad, notas, creado_por, created_at, anulado, anulado_at, nota_anulacion, productos(nombre)")
         .eq("panaderia_id", ctx.panaderia.id)
         .order("created_at", { ascending: false })
         .limit(80),

@@ -16,6 +16,19 @@ const itemSchema = z.object({
   stock_minimo: z.number().finite().nonnegative().optional(),
   producible: z.boolean().optional(),
   pasa_cocina: z.boolean().optional(),
+  proveedor: z.string().trim().max(160).optional(),
+  precio_unitario: z.number().finite().nonnegative().optional(),
+  precio_presentacion: z.number().finite().nonnegative().optional(),
+  codigo_barras_ean13: z.string().trim().max(80).optional(),
+  codigo_barras_ean14: z.string().trim().max(80).optional(),
+  lote: z.string().trim().max(120).optional(),
+  fecha_vencimiento: z.string().trim().max(40).optional(),
+  unidad_base: z.string().trim().max(40).optional(),
+  unidad_compra: z.string().trim().max(40).optional(),
+  unidades_por_presentacion: z.number().finite().positive().optional(),
+  factor_presentacion_base: z.number().finite().positive().optional(),
+  rendimiento_por_unidad: z.number().finite().positive().optional(),
+  merma_porcentaje: z.number().finite().min(0).max(100).optional(),
 });
 
 const categorySchema = z.object({
@@ -75,7 +88,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "El archivo no contiene filas para importar" }, { status: 400 });
     }
 
-    const [{ data: existingCategories, error: categoriesError }, { data: existingProducts, error: productsError }] =
+    const [{ data: existingCategories, error: categoriesError }, { data: existingProducts, error: productsError }, { data: existingSuppliers, error: suppliersError }] =
       await Promise.all([
         supabase
           .from("categorias")
@@ -84,8 +97,12 @@ export async function POST(request: Request) {
         supabase
           .from("productos")
           .select(
-            "id, nombre, categoria_id, precio, codigo_barras, tipo, disponible, encargable, control_stock, stock, stock_minimo, producible, pasa_cocina, orden",
+            "id, nombre, categoria_id, precio, codigo_barras, codigo_barras_ean14, precio_unitario, precio_presentacion, unidad_base, unidad_compra, unidades_por_presentacion, factor_presentacion_base, rendimiento_por_unidad, merma_porcentaje, lote_controlado, vida_util_dias, proveedor_preferido_id, tipo, disponible, encargable, control_stock, stock, stock_minimo, producible, pasa_cocina, orden",
           )
+          .eq("panaderia_id", ctx.panaderia.id),
+        supabase
+          .from("proveedores")
+          .select("id, nombre")
           .eq("panaderia_id", ctx.panaderia.id),
       ]);
 
@@ -94,6 +111,9 @@ export async function POST(request: Request) {
     }
     if (productsError) {
       return NextResponse.json({ error: productsError.message }, { status: 400 });
+    }
+    if (suppliersError) {
+      return NextResponse.json({ error: suppliersError.message }, { status: 400 });
     }
 
     const categoryByName = new Map(
@@ -240,6 +260,44 @@ export async function POST(request: Request) {
           body.tipo === "venta" ? item.producible ?? existing?.producible ?? false : false,
         pasa_cocina:
           body.tipo === "venta" ? item.pasa_cocina ?? existing?.pasa_cocina ?? true : false,
+        codigo_barras_ean14:
+          body.tipo === "materia_prima"
+            ? item.codigo_barras_ean14 ?? existing?.codigo_barras_ean14 ?? null
+            : existing?.codigo_barras_ean14 ?? null,
+        precio_unitario:
+          body.tipo === "materia_prima"
+            ? item.precio_unitario ?? existing?.precio_unitario ?? null
+            : existing?.precio_unitario ?? null,
+        precio_presentacion:
+          body.tipo === "materia_prima"
+            ? item.precio_presentacion ?? existing?.precio_presentacion ?? null
+            : existing?.precio_presentacion ?? null,
+        unidad_base:
+          body.tipo === "materia_prima"
+            ? item.unidad_base ?? existing?.unidad_base ?? "unidad"
+            : existing?.unidad_base ?? "unidad",
+        unidad_compra:
+          body.tipo === "materia_prima"
+            ? item.unidad_compra ?? existing?.unidad_compra ?? null
+            : existing?.unidad_compra ?? null,
+        unidades_por_presentacion:
+          body.tipo === "materia_prima"
+            ? item.unidades_por_presentacion ?? existing?.unidades_por_presentacion ?? 1
+            : existing?.unidades_por_presentacion ?? 1,
+        factor_presentacion_base:
+          body.tipo === "materia_prima"
+            ? item.factor_presentacion_base ?? existing?.factor_presentacion_base ?? item.unidades_por_presentacion ?? existing?.unidades_por_presentacion ?? 1
+            : existing?.factor_presentacion_base ?? 1,
+        rendimiento_por_unidad:
+          body.tipo === "venta"
+            ? item.rendimiento_por_unidad ?? existing?.rendimiento_por_unidad ?? 1
+            : existing?.rendimiento_por_unidad ?? 1,
+        merma_porcentaje:
+          body.tipo === "venta"
+            ? item.merma_porcentaje ?? existing?.merma_porcentaje ?? 0
+            : existing?.merma_porcentaje ?? 0,
+        lote_controlado:
+          body.tipo === "materia_prima" ? item.lote !== undefined || item.fecha_vencimiento !== undefined : existing?.lote_controlado ?? false,
         orden: existing?.orden ?? 0,
         updated_at: new Date().toISOString(),
       };
@@ -264,6 +322,62 @@ export async function POST(request: Request) {
           { error: `No se guardaron los artículos: ${error.message}` },
           { status: 400 },
         );
+      }
+    }
+
+    if (body.tipo === "materia_prima") {
+      const supplierByName = new Map(
+        (existingSuppliers ?? []).map((supplier) => [normalize(supplier.nombre), supplier]),
+      );
+
+      for (const write of writes) {
+        const item = body.items.find((row) => row.fila === write.fila);
+        if (!item?.proveedor) continue;
+
+        const supplierKey = normalize(item.proveedor);
+        let supplier = supplierByName.get(supplierKey);
+        if (!supplier) {
+          const { data: created, error: supplierCreateError } = await supabase
+            .from("proveedores")
+            .insert({
+              panaderia_id: ctx.panaderia.id,
+              nombre: item.proveedor,
+              activo: true,
+            })
+            .select("id, nombre")
+            .single();
+          if (supplierCreateError) {
+            errors.push(`Fila ${write.fila}: no se pudo crear el proveedor: ${supplierCreateError.message}`);
+            continue;
+          }
+          supplier = created;
+          supplierByName.set(supplierKey, created);
+        }
+
+        const relationPayload = {
+          panaderia_id: ctx.panaderia.id,
+          proveedor_id: supplier.id,
+          producto_id: write.id,
+          codigo_catalogo: item.codigo_barras_ean13 ?? null,
+          nombre_catalogo: item.nombre,
+          codigo_barras_ean13: item.codigo_barras_ean13 ?? item.codigo_barras ?? null,
+          codigo_barras_ean14: item.codigo_barras_ean14 ?? null,
+          presentacion: item.unidad_compra ?? null,
+          unidad_base: item.unidad_base ?? null,
+          unidad_compra: item.unidad_compra ?? null,
+          unidades_por_presentacion: item.unidades_por_presentacion ?? 1,
+          costo_unitario: item.precio_unitario ?? null,
+          costo_presentacion: item.precio_presentacion ?? null,
+          activo: true,
+          preferido: true,
+          updated_at: new Date().toISOString(),
+        };
+        const { error: relationError } = await supabase
+          .from("proveedor_insumos")
+          .upsert(relationPayload, { onConflict: "proveedor_id,producto_id" });
+        if (relationError) {
+          errors.push(`Fila ${write.fila}: no se pudo vincular el proveedor: ${relationError.message}`);
+        }
       }
     }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import * as XLSX from "xlsx";
+import * as XLSX from "@e965/xlsx";
 import { parseCatalogWorkbook, type CatalogImportKind } from "@/lib/catalog-import";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -10,7 +10,7 @@ import { Upload } from "lucide-react";
 type Props = {
   kind: CatalogImportKind;
   canImportCategories: boolean;
-  onImported: () => void;
+  onImportedAction: () => void;
 };
 
 type ImportResult = {
@@ -33,9 +33,34 @@ const productHeaders = [
   "stock_minimo",
   "producible",
   "pasa_cocina",
+  "unidad_base",
+  "rendimiento_por_unidad",
+  "merma_porcentaje",
 ];
 
-export function CatalogImporter({ kind, canImportCategories, onImported }: Props) {
+const rawMaterialHeaders = [
+  "nombre",
+  "proveedor",
+  "categoria",
+  "precio_unitario",
+  "precio_presentacion",
+  "codigo_barras_ean13",
+  "codigo_barras_ean14",
+  "lote",
+  "fecha_vencimiento",
+  "unidad_base",
+  "unidad_compra",
+  "unidades_por_presentacion",
+  "factor_presentacion_base",
+  "rendimiento_por_unidad",
+  "merma_porcentaje",
+  "disponible",
+  "control_stock",
+  "stock",
+  "stock_minimo",
+];
+
+export function CatalogImporter({ kind, canImportCategories, onImportedAction }: Props) {
   const [open, setOpen] = useState(false);
   const [fileName, setFileName] = useState("");
   const [itemsCount, setItemsCount] = useState(0);
@@ -55,14 +80,32 @@ export function CatalogImporter({ kind, canImportCategories, onImported }: Props
 
   function downloadTemplate() {
     const workbook = XLSX.utils.book_new();
+    const itemHeaders = kind === "venta" ? productHeaders : rawMaterialHeaders;
+    const itemExamples =
+      kind === "venta"
+        ? [
+            ["Pan francés", "Panadería", 1500, "770000000001", "Sí", "No", "Sí", 100, 20, "Sí", "No", "unidad", 1, 0],
+            ["Gaseosa 350ml", "Bebidas", 3500, "770000000002", "Sí", "No", "Sí", 24, 6, "No", "No", "unidad", 1, 0],
+            ["Pastel de chocolate", "Pastelería", 18000, "770000000003", "Sí", "Sí", "Sí", 3, 1, "Sí", "Sí", "unidad", 1, 0],
+          ]
+        : [
+            ["Harina de trigo 50 kg", "Harinas del Valle", "Harinas", 98000, 490000, "770000000011", "17700000000114", "HT-2601", "2027-06-30", "kg", "bulto", 50, 50, 1, 0, "Sí", "Sí", 20, 5],
+            ["Azúcar blanca 25 kg", "Distribuciones Dulce", "Alimentos secos", 72000, 360000, "770000000012", "17700000000121", "AZ-2602", "2027-12-15", "kg", "bulto", 25, 25, 1, 0, "Sí", "Sí", 10, 3],
+            ["Mantequilla 500 g", "Lácteos Norte", "Lácteos", 8500, 102000, "770000000013", "17700000000138", "MT-2603", "2027-03-20", "g", "caja", 12, 500, 1, 0, "Sí", "Sí", 36, 12],
+          ];
     XLSX.utils.book_append_sheet(
       workbook,
-      XLSX.utils.aoa_to_sheet([productHeaders]),
+      XLSX.utils.aoa_to_sheet([itemHeaders, ...itemExamples]),
       sheetName,
     );
     XLSX.utils.book_append_sheet(
       workbook,
-      XLSX.utils.aoa_to_sheet([["nombre", "medida"]]),
+      XLSX.utils.aoa_to_sheet([
+        ["nombre", "medida"],
+        [kind === "venta" ? "Panadería" : "Harinas", kind === "venta" ? "unidad" : "kg"],
+        [kind === "venta" ? "Bebidas" : "Lácteos", kind === "venta" ? "unidad" : "kg"],
+        [kind === "venta" ? "Pastelería" : "Alimentos secos", kind === "venta" ? "unidad" : "kg"],
+      ]),
       "Categorias",
     );
     XLSX.writeFile(workbook, `plantilla-${kind === "venta" ? "productos" : "insumos"}.xlsx`);
@@ -117,7 +160,7 @@ export function CatalogImporter({ kind, canImportCategories, onImported }: Props
       }
       setResult(body as ImportResult);
       setImportErrors((body.errores as string[]) ?? []);
-      onImported();
+      onImportedAction();
     } catch (error) {
       setImportErrors([
         error instanceof Error ? error.message : "No se pudo importar el archivo.",
@@ -201,8 +244,9 @@ export function CatalogImporter({ kind, canImportCategories, onImported }: Props
             </Button>
           </div>
           <p className="text-xs text-stone-500">
-            Precio en pesos enteros. El stock se modifica únicamente si tu rol permite ajustar
-            inventario.
+            Precio en pesos y stock en unidades base. Para insumos, proveedor crea o vincula el
+            proveedor; EAN 13/14 identifica la presentación; lote y vencimiento deben registrarse
+            al recibir. El stock se modifica únicamente si tu rol permite ajustar inventario.
           </p>
         </Card>
       )}

@@ -21,7 +21,36 @@ function toMoneyOrNull(value: number | null | undefined): number | null {
 async function loadCatalog(
   supabase: SupabaseClient,
   panaderiaId: string,
+  supplierId?: string,
 ): Promise<CatalogProduct[]> {
+  if (supplierId) {
+    const { data: relations, error: relationError } = await supabase
+      .from("proveedor_insumos")
+      .select("producto_id, nombre_catalogo, codigo_barras_ean13, codigo_barras_ean14, costo_unitario, costo_presentacion, productos(id, nombre, precio)")
+      .eq("panaderia_id", panaderiaId)
+      .eq("proveedor_id", supplierId)
+      .eq("activo", true);
+    if (relationError) {
+      throw Object.assign(new Error(relationError.message), { statusCode: 500 });
+    }
+
+    if ((relations ?? []).length > 0) {
+      return (relations ?? []).flatMap((relation) => {
+        const product = Array.isArray(relation.productos)
+          ? relation.productos[0]
+          : relation.productos;
+        if (!product) return [];
+        const names = [relation.nombre_catalogo, product.nombre].filter(Boolean) as string[];
+        return names.map((name) => ({
+          pk_product: product.id,
+          name,
+          unit_price:
+            Number(relation.costo_unitario ?? relation.costo_presentacion ?? product.precio) || 0,
+        }));
+      });
+    }
+  }
+
   const { data, error } = await supabase
     .from("productos")
     .select("id, nombre, precio")
@@ -78,10 +107,11 @@ function matchRawLines(
 export async function parseOrderDocuments(input: {
   supabase: SupabaseClient;
   panaderiaId: string;
+  supplierId?: string;
   mediaUrls?: string[];
   files?: Array<{ buffer: Buffer; mimeType?: string; fileName?: string }>;
 }): Promise<{ lines: OcrMatchedLine[]; images_processed: number }> {
-  const catalog = await loadCatalog(input.supabase, input.panaderiaId);
+  const catalog = await loadCatalog(input.supabase, input.panaderiaId, input.supplierId);
   const collected: Array<OcrRawLine & { source_index: number }> = [];
   const mediaUrls = input.mediaUrls ?? [];
   const files = input.files ?? [];

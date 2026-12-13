@@ -94,10 +94,12 @@ async function convertHeicHeifToJpeg(file: File): Promise<File> {
 
 export function OcrScanPanel({
   products,
+  supplierId,
   disabled = false,
   onApplyLines,
 }: {
   products: Producto[];
+  supplierId?: string;
   disabled?: boolean;
   onApplyLines: (lines: OcrAcceptedLine[]) => void;
 }) {
@@ -181,6 +183,7 @@ export function OcrScanPanel({
     startTransition(async () => {
       const form = new FormData();
       for (const item of images) form.append("files", item.file, item.label);
+      if (supplierId) form.append("proveedor_id", supplierId);
       const res = await fetch("/api/ocr/parse", { method: "POST", body: form });
       const body = (await res.json().catch(() => ({}))) as {
         error?: string;

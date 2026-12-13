@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import * as XLSX from "@e965/xlsx";
 
 export type CatalogImportKind = "venta" | "materia_prima";
 
@@ -15,6 +15,19 @@ export type CatalogImportItem = {
   stock_minimo?: number;
   producible?: boolean;
   pasa_cocina?: boolean;
+  proveedor?: string;
+  precio_unitario?: number;
+  precio_presentacion?: number;
+  codigo_barras_ean13?: string;
+  codigo_barras_ean14?: string;
+  lote?: string;
+  fecha_vencimiento?: string;
+  unidad_base?: string;
+  unidad_compra?: string;
+  unidades_por_presentacion?: number;
+  factor_presentacion_base?: number;
+  rendimiento_por_unidad?: number;
+  merma_porcentaje?: number;
 };
 
 export type CatalogImportCategory = {
@@ -48,6 +61,17 @@ function readCell(row: Record<string, unknown>, names: string[]) {
 
 function text(value: unknown) {
   return value === undefined || value === null ? "" : String(value).trim();
+}
+
+function excelDate(value: unknown): string | undefined {
+  const raw = text(value);
+  if (!raw) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const serial = Number(raw);
+  if (!Number.isFinite(serial) || serial < 1) return raw;
+  const excelEpoch = new Date(Date.UTC(1899, 11, 30));
+  const date = new Date(excelEpoch.getTime() + serial * 86400000);
+  return date.toISOString().slice(0, 10);
 }
 
 function optionalNumber(value: unknown, label: string, rowNumber: number, errors: string[]) {
@@ -144,8 +168,49 @@ export function parseCatalogWorkbook(
       }
     }
 
-    const barcode = text(readCell(row, ["codigo barras", "codigo de barras", "barcode"]));
+    const unidadBase = text(readCell(row, ["unidad base"]));
+    if (unidadBase) item.unidad_base = unidadBase;
+    const rendimiento = optionalNumber(readCell(row, ["rendimiento por unidad"]), "rendimiento por unidad", rowNumber, result.errores);
+    if (rendimiento !== undefined) item.rendimiento_por_unidad = rendimiento;
+    const merma = optionalNumber(readCell(row, ["merma porcentaje", "merma %"]), "merma porcentaje", rowNumber, result.errores);
+    if (merma !== undefined) {
+      if (merma > 100) result.errores.push(`Fila ${rowNumber}: "merma porcentaje" no puede superar 100.`);
+      else item.merma_porcentaje = merma;
+    }
+
+    const barcode = text(readCell(row, ["codigo barras", "codigo de barras", "barcode", "codigo barras ean 13"]));
     if (barcode) item.codigo_barras = barcode;
+    if (kind === "materia_prima") {
+      item.codigo_barras_ean13 = barcode || undefined;
+      const ean14 = text(readCell(row, ["codigo barras ean 14", "ean14"]));
+      if (ean14) item.codigo_barras_ean14 = ean14;
+      const proveedor = text(readCell(row, ["proveedor"]));
+      if (proveedor) item.proveedor = proveedor;
+      const precioUnitario = optionalNumber(readCell(row, ["precio unitario"]), "precio unitario", rowNumber, result.errores);
+      if (precioUnitario !== undefined) item.precio_unitario = precioUnitario;
+      const precioPresentacion = optionalNumber(readCell(row, ["precio caja", "precio presentacion"]), "precio caja", rowNumber, result.errores);
+      if (precioPresentacion !== undefined) item.precio_presentacion = precioPresentacion;
+      const lote = text(readCell(row, ["lote"]));
+      if (lote) item.lote = lote;
+      const fechaVencimiento = readCell(row, ["fv", "fecha vencimiento", "vencimiento"]);
+      const vencimiento = excelDate(fechaVencimiento);
+      if (vencimiento) item.fecha_vencimiento = vencimiento;
+      const unidadBase = text(readCell(row, ["unidad base"]));
+      if (unidadBase) item.unidad_base = unidadBase;
+      const unidadCompra = text(readCell(row, ["unidad compra", "presentacion"]));
+      if (unidadCompra) item.unidad_compra = unidadCompra;
+      const unidadesPorPresentacion = optionalNumber(readCell(row, ["unidades por presentacion", "contenido"]), "unidades por presentacion", rowNumber, result.errores);
+      if (unidadesPorPresentacion !== undefined) item.unidades_por_presentacion = unidadesPorPresentacion;
+      const factorBase = optionalNumber(readCell(row, ["factor presentacion base", "factor conversion"]), "factor presentacion base", rowNumber, result.errores);
+      if (factorBase !== undefined) item.factor_presentacion_base = factorBase;
+      const rendimiento = optionalNumber(readCell(row, ["rendimiento por unidad"]), "rendimiento por unidad", rowNumber, result.errores);
+      if (rendimiento !== undefined) item.rendimiento_por_unidad = rendimiento;
+      const merma = optionalNumber(readCell(row, ["merma porcentaje", "merma %"]), "merma porcentaje", rowNumber, result.errores);
+      if (merma !== undefined) {
+        if (merma > 100) result.errores.push(`Fila ${rowNumber}: "merma porcentaje" no puede superar 100.`);
+        else item.merma_porcentaje = merma;
+      }
+    }
 
     const booleanColumns = [
       ["disponible", ["disponible", "activo"]],

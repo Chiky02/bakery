@@ -20,10 +20,13 @@ type Registro = {
   cantidad: number;
   notas?: string | null;
   created_at: string;
+  anulado?: boolean;
+  anulado_at?: string | null;
+  nota_anulacion?: string | null;
   productos?: { nombre?: string } | null;
 };
 
-type Insumo = { id: string; nombre: string; stock?: number | null };
+type Insumo = { id: string; nombre: string; stock?: number | null; unidad_base?: string };
 
 type RecetaLine = { insumo_id: string; cantidad_por_unidad: string };
 
@@ -89,11 +92,18 @@ export function ProduccionClient() {
   }, []);
 
   useEffect(() => {
-    void load();
+    const timeoutId = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(timeoutId);
   }, [load]);
 
   useEffect(() => {
-    if (tab === "receta" && productoId) void loadReceta(productoId);
+    if (tab !== "receta" || !productoId) return;
+    const timeoutId = window.setTimeout(() => {
+      void loadReceta(productoId);
+    }, 0);
+    return () => window.clearTimeout(timeoutId);
   }, [tab, productoId, loadReceta]);
 
   const opcionesProducto = useMemo(
@@ -111,7 +121,12 @@ export function ProduccionClient() {
       insumos.map((i) => ({
         id: i.id,
         label: i.nombre,
-        hint: i.stock != null ? `stock ${i.stock}` : undefined,
+        hint:
+          i.stock != null
+            ? `stock ${i.stock} ${i.unidad_base ?? "unidad"}`
+            : i.unidad_base
+              ? `unidad base ${i.unidad_base}`
+              : undefined,
       })),
     [insumos],
   );
@@ -156,6 +171,26 @@ export function ProduccionClient() {
     );
     await load();
     setTab("historial");
+  }
+
+  async function anularProduccion(registro: Registro) {
+    if (!canCreate || registro.anulado) return;
+    const nota = window.prompt("Motivo de la anulación (opcional):")?.trim() || null;
+    if (nota === null) return;
+    setError("");
+    setMsg("");
+    const res = await fetch(`/api/produccion/${registro.id}/anular`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nota }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(body.error ?? "No se pudo anular la producción");
+      return;
+    }
+    setMsg("Producción anulada y stock revertido");
+    await load();
   }
 
   async function guardarReceta(e: React.FormEvent) {
@@ -331,7 +366,21 @@ export function ProduccionClient() {
                       {r.notas ? ` · ${r.notas}` : ""}
                     </p>
                   </div>
-                  <Badge color="success">+{r.cantidad}</Badge>
+                  <div className="flex items-center gap-2">
+                    <Badge color={r.anulado ? "danger" : "success"}>
+                      {r.anulado ? "Anulada" : `+${r.cantidad}`}
+                    </Badge>
+                    {!r.anulado && canCreate && (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        type="button"
+                        onClick={() => void anularProduccion(r)}
+                      >
+                        Anular
+                      </Button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -343,7 +392,7 @@ export function ProduccionClient() {
         <Card className="space-y-3">
           <CardTitle>Receta por unidad</CardTitle>
           <p className="text-sm text-stone-500">
-            Cantidad de cada insumo que se gasta por 1 unidad producida. Si no hay receta, solo sube
+            Cantidad de cada insumo en su unidad base que se gasta por 1 unidad producida. Si no hay receta, solo sube
             el stock del producto.
           </p>
           {productos.length === 0 ? (

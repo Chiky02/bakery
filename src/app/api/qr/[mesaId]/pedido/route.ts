@@ -113,12 +113,13 @@ export async function POST(
     if (!item?.producto_id || !isUuid(item.producto_id)) continue;
     const qty = Math.min(30, Math.max(1, Math.floor(Number(item.cantidad) || 1)));
 
-    let { data: producto, error: prodErr } = await supabase
+    const { data: initialProducto, error: prodErr } = await supabase
       .from("productos")
       .select("precio, disponible, panaderia_id, tipo, pasa_cocina")
       .eq("id", item.producto_id)
       .eq("panaderia_id", mesa.panaderia_id)
       .single();
+    let producto = initialProducto;
     if (prodErr && /pasa_cocina/i.test(prodErr.message)) {
       const again = await supabase
         .from("productos")

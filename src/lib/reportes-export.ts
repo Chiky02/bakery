@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import * as XLSX from "@e965/xlsx";
 import { aporteEfectivo, aporteElectronico } from "@/lib/pago-split";
 import type { ProductoAgregado, VentaLineaDetalle } from "@/lib/reportes-detalle";
 

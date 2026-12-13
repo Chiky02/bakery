@@ -37,11 +37,12 @@ export async function POST(
     .eq("id", cuentaId)
     .maybeSingle();
 
-  let { data: producto, error: prodErr } = await supabase
+  const { data: initialProducto, error: prodErr } = await supabase
     .from("productos")
     .select("precio, disponible, tipo, pasa_cocina")
     .eq("id", producto_id)
     .single();
+  let producto = initialProducto;
   if (prodErr && /pasa_cocina/i.test(prodErr.message)) {
     const again = await supabase
       .from("productos")

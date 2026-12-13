@@ -65,10 +65,12 @@ export async function POST(request: Request) {
   try {
     const contentType = request.headers.get("content-type") ?? "";
     let mediaUrls: string[] = [];
+    let proveedorId: string | undefined;
     const files: Array<{ buffer: Buffer; mimeType?: string; fileName?: string }> = [];
 
     if (contentType.includes("multipart/form-data")) {
       const form = await request.formData();
+      proveedorId = String(form.get("proveedor_id") ?? "").trim() || undefined;
       const uploaded = form
         .getAll("files")
         .filter((value): value is File => typeof File !== "undefined" && value instanceof File);
@@ -89,6 +91,7 @@ export async function POST(request: Request) {
     } else {
       const input = ocrParseInput.parse(await request.json());
       mediaUrls = input.media_urls;
+      proveedorId = input.proveedor_id;
     }
 
     if (files.length + mediaUrls.length === 0) {
@@ -101,6 +104,7 @@ export async function POST(request: Request) {
     const parsed = await parseOrderDocuments({
       supabase,
       panaderiaId: ctx.panaderia.id,
+      supplierId: proveedorId,
       mediaUrls,
       files,
     });

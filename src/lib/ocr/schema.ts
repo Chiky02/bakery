@@ -3,6 +3,7 @@ import { z } from "zod";
 export const ocrParseInput = z
   .object({
     media_urls: z.array(z.string().url()).min(1).max(8),
+    proveedor_id: z.string().uuid().optional(),
   })
   .strict();
 

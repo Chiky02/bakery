@@ -22,6 +22,8 @@ type DraftItem = {
   cantidad_pedida: string;
   unidad: string;
   costo_unitario: string;
+  lote: string;
+  fecha_vencimiento: string;
 };
 
 const emptyItem = (): DraftItem => ({
@@ -30,6 +32,8 @@ const emptyItem = (): DraftItem => ({
   cantidad_pedida: "1",
   unidad: "unidad",
   costo_unitario: "",
+  lote: "",
+  fecha_vencimiento: "",
 });
 
 type ProvForm = {
@@ -96,7 +100,11 @@ export default function RecepcionesPage() {
   }
 
   useEffect(() => {
-    if (panaderiaId) loadAll(panaderiaId);
+    if (!panaderiaId) return;
+    const timeoutId = window.setTimeout(() => {
+      void loadAll(panaderiaId);
+    }, 0);
+    return () => window.clearTimeout(timeoutId);
   }, [panaderiaId]);
 
   const totalEstimado = useMemo(
@@ -186,6 +194,8 @@ export default function RecepcionesPage() {
           cantidad_pedida: String(line.quantity),
           unidad: "unidad",
           costo_unitario: String(line.unit_price || 0),
+          lote: "",
+          fecha_vencimiento: "",
         });
       }
       return next.length > 0 ? next : [emptyItem()];
@@ -236,6 +246,8 @@ export default function RecepcionesPage() {
         cantidad_recibida: 0,
         unidad: i.unidad || "unidad",
         costo_unitario: i.costo_unitario,
+        lote: i.lote.trim() || null,
+        fecha_vencimiento: i.fecha_vencimiento || null,
       })),
     );
     if (itemsErr) {
@@ -385,13 +397,17 @@ export default function RecepcionesPage() {
                 ))}
               </select>
             </div>
-            <OcrScanPanel products={productos} onApplyLines={applyOcrLines} />
+            <OcrScanPanel
+              products={productos}
+              supplierId={proveedorId || undefined}
+              onApplyLines={applyOcrLines}
+            />
             <div className="space-y-3">
               <p className="text-sm font-medium">Ítems</p>
               {items.map((item, idx) => (
                 <div
                   key={idx}
-                  className="grid gap-2 rounded-lg border border-stone-200 p-3 md:grid-cols-6"
+                  className="grid gap-2 rounded-lg border border-stone-200 p-3 md:grid-cols-8"
                 >
                   <div className="md:col-span-2">
                     <label className="mb-1 block text-xs font-medium text-stone-500">
@@ -403,15 +419,23 @@ export default function RecepcionesPage() {
                       options={productos.map((p) => ({
                         id: p.id,
                         label: p.nombre,
-                        hint: p.codigo_barras ?? undefined,
+                        hint:
+                          p.codigo_barras
+                            ? `${p.codigo_barras} · base ${p.unidad_base ?? "unidad"}`
+                            : `base ${p.unidad_base ?? "unidad"}`,
                       }))}
                       value={item.producto_id}
                       onChange={(id, opt) => {
                         const next = [...items];
+                        const selectedProduct = productos.find((producto) => producto.id === id);
                         next[idx] = {
                           ...item,
                           producto_id: id,
                           descripcion: opt?.label || item.descripcion,
+                          unidad:
+                            selectedProduct?.unidad_compra && selectedProduct.unidades_por_presentacion
+                              ? selectedProduct.unidad_compra
+                              : selectedProduct?.unidad_base ?? item.unidad,
                         };
                         setItems(next);
                       }}
@@ -467,7 +491,31 @@ export default function RecepcionesPage() {
                       )}
                     </select>
                   </div>
-                  <div className="md:col-span-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-stone-500">Lote</label>
+                    <Input
+                      placeholder="Opcional"
+                      value={item.lote}
+                      onChange={(e) => {
+                        const next = [...items];
+                        next[idx] = { ...item, lote: e.target.value };
+                        setItems(next);
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-stone-500">Vencimiento</label>
+                    <Input
+                      type="date"
+                      value={item.fecha_vencimiento}
+                      onChange={(e) => {
+                        const next = [...items];
+                        next[idx] = { ...item, fecha_vencimiento: e.target.value };
+                        setItems(next);
+                      }}
+                    />
+                  </div>
+                  <div>
                     <label className="mb-1 block text-xs font-medium text-stone-500">
                       Costo unitario
                     </label>
@@ -718,6 +766,8 @@ export default function RecepcionesPage() {
                 <span>
                   Cant. {i.cantidad_recibida}/{i.cantidad_pedida} {i.unidad} · Costo{" "}
                   {formatCOP(i.costo_unitario)}
+                  {i.lote ? ` · Lote ${i.lote}` : ""}
+                  {i.fecha_vencimiento ? ` · Vence ${i.fecha_vencimiento}` : ""}
                 </span>
               </li>
             ))}
