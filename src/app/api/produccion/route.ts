@@ -19,8 +19,12 @@ export async function GET() {
   if (result instanceof NextResponse) return result;
   const { ctx, supabase } = result;
 
-  const [{ data: registros, error: regErr }, { data: productos, error: prodErr }, { data: recetas, error: recetasErr }] =
-    await Promise.all([
+  const [
+    { data: registros, error: regErr },
+    { data: productos, error: prodErr },
+    { data: recetas, error: recetasErr },
+    { data: insumoCatalogo, error: insumosErr },
+  ] = await Promise.all([
       supabase
         .from("produccion_registros")
         .select("id, producto_id, cantidad, notas, creado_por, created_at, anulado, anulado_at, nota_anulacion, productos(nombre)")
@@ -35,13 +39,33 @@ export async function GET() {
         .order("nombre"),
       supabase
         .from("receta_items")
-        .select("producto_id")
+        .select("producto_id, insumo_id, cantidad_por_unidad")
         .eq("panaderia_id", ctx.panaderia.id),
+      supabase
+        .from("productos")
+        .select("id, nombre, unidad_base")
+        .eq("panaderia_id", ctx.panaderia.id)
+        .eq("tipo", "materia_prima"),
     ]);
 
   if (regErr) return NextResponse.json({ error: regErr.message }, { status: 400 });
   if (prodErr) return NextResponse.json({ error: prodErr.message }, { status: 400 });
   if (recetasErr) return NextResponse.json({ error: recetasErr.message }, { status: 400 });
+  if (insumosErr) return NextResponse.json({ error: insumosErr.message }, { status: 400 });
+
+  const insumosById = new Map((insumoCatalogo ?? []).map((insumo) => [insumo.id, insumo]));
+  const recetaByProducto = new Map<string, Array<Record<string, unknown>>>();
+  for (const receta of recetas ?? []) {
+    const list = recetaByProducto.get(receta.producto_id) ?? [];
+    const insumo = insumosById.get(receta.insumo_id);
+    list.push({
+      insumo_id: receta.insumo_id,
+      cantidad_por_unidad: receta.cantidad_por_unidad,
+      insumo_nombre: insumo?.nombre ?? "Insumo",
+      unidad_base: insumo?.unidad_base ?? "unidad",
+    });
+    recetaByProducto.set(receta.producto_id, list);
+  }
 
   const recetaCounts = new Map<string, number>();
   for (const receta of recetas ?? []) {
@@ -52,7 +76,11 @@ export async function GET() {
     registros: registros ?? [],
     productos: (productos ?? [])
       .filter((p) => (p.tipo ?? "venta") !== "materia_prima")
-      .map((p) => ({ ...p, receta_count: recetaCounts.get(p.id) ?? 0 })),
+      .map((p) => ({
+        ...p,
+        receta_count: recetaCounts.get(p.id) ?? 0,
+        receta_items: recetaByProducto.get(p.id) ?? [],
+      })),
     puede_registrar: hasPermiso("produccion_crear", ctx.permisos, ctx.rol),
     puede_recetas: hasPermiso("produccion_recetas", ctx.permisos, ctx.rol),
   });

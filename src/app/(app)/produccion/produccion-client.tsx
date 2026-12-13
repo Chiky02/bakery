@@ -8,13 +8,19 @@ import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Save, Trash2 } from "lucide-react";
+import { ArrowLeft, Eye, Pencil, Plus, Save, Trash2 } from "lucide-react";
 
 type ProdRow = {
   id: string;
   nombre: string;
   stock?: number | null;
   receta_count?: number;
+  receta_items?: Array<{
+    insumo_id: string;
+    cantidad_por_unidad: number;
+    insumo_nombre: string;
+    unidad_base: string;
+  }>;
 };
 
 type Registro = {
@@ -35,6 +41,7 @@ type RecetaLine = { insumo_id: string; cantidad_por_unidad: string };
 type LineaTanda = { key: string; producto_id: string; cantidad: string };
 
 type Tab = "registrar" | "historial" | "receta";
+type RecetaModo = "listado" | "ver" | "editar";
 
 function lineaVacia(): LineaTanda {
   return { key: crypto.randomUUID(), producto_id: "", cantidad: "" };
@@ -54,6 +61,8 @@ export function ProduccionClient() {
   const [insumos, setInsumos] = useState<Insumo[]>([]);
   const [lineas, setLineas] = useState<RecetaLine[]>([]);
   const [recetaExiste, setRecetaExiste] = useState(false);
+  const [recetaModo, setRecetaModo] = useState<RecetaModo>("listado");
+  const [cargandoReceta, setCargandoReceta] = useState(false);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -74,10 +83,13 @@ export function ProduccionClient() {
     if (!id) {
       setLineas([]);
       setInsumos([]);
+      setRecetaExiste(false);
       return;
     }
+    setCargandoReceta(true);
     const res = await fetch(`/api/produccion/recetas?producto_id=${encodeURIComponent(id)}`);
     const body = await res.json().catch(() => ({}));
+    setCargandoReceta(false);
     if (!res.ok) {
       setError(body.error ?? "No se pudo cargar la receta");
       return;
@@ -101,14 +113,6 @@ export function ProduccionClient() {
     }, 0);
     return () => window.clearTimeout(timeoutId);
   }, [load]);
-
-  useEffect(() => {
-    if (tab !== "receta" || !productoId) return;
-    const timeoutId = window.setTimeout(() => {
-      void loadReceta(productoId);
-    }, 0);
-    return () => window.clearTimeout(timeoutId);
-  }, [tab, productoId, loadReceta]);
 
   const opcionesProducto = useMemo(
     () =>
@@ -235,16 +239,27 @@ export function ProduccionClient() {
       return;
     }
     setMsg("Receta guardada. Al producir se descontarán estos insumos.");
-    await Promise.all([load(), loadReceta(productoId)]);
+    setRecetaModo("listado");
+    await load();
   }
 
-  async function eliminarReceta() {
-    if (!canRecipes || !productoId || !recetaExiste) return;
+  async function abrirReceta(id: string, modo: RecetaModo) {
+    setProductoId(id);
+    setRecetaModo(modo);
+    setError("");
+    setMsg("");
+    await loadReceta(id);
+  }
+
+  async function eliminarReceta(id = productoId) {
+    if (!canRecipes || !id) return;
+    const producto = productos.find((item) => item.id === id);
+    if (!producto?.receta_count) return;
     if (!confirm("¿Eliminar la receta completa? La producción futura no descontará estos insumos.")) {
       return;
     }
     setLoading(true);
-    const res = await fetch(`/api/produccion/recetas?producto_id=${encodeURIComponent(productoId)}`, {
+    const res = await fetch(`/api/produccion/recetas?producto_id=${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
     const body = await res.json().catch(() => ({}));
@@ -255,7 +270,8 @@ export function ProduccionClient() {
     }
     setError("");
     setMsg("Receta eliminada");
-    await Promise.all([load(), loadReceta(productoId)]);
+    setRecetaModo("listado");
+    await load();
   }
 
   const tabs: { id: Tab; label: string; show: boolean }[] = [
@@ -426,36 +442,133 @@ export function ProduccionClient() {
         </Card>
       )}
 
-      {tab === "receta" && (
+      {tab === "receta" && recetaModo === "listado" && (
+        <Card className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <CardTitle>Recetas</CardTitle>
+              <p className="mt-1 text-sm text-stone-500">
+                Consulta y administra el consumo de materia prima de cada producto.
+              </p>
+            </div>
+            <Badge color="info">{productos.filter((p) => p.receta_count).length} configuradas</Badge>
+          </div>
+          {productos.length === 0 ? (
+            <p className="py-4 text-sm text-stone-500">Primero marca productos como producibles.</p>
+          ) : (
+            <ul className="divide-y">
+              {productos.map((producto) => {
+                const items = producto.receta_items ?? [];
+                return (
+                  <li key={producto.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-medium">{producto.nombre}</p>
+                        <Badge color={items.length > 0 ? "success" : "warning"}>
+                          {items.length > 0 ? `${items.length} insumos` : "Sin receta"}
+                        </Badge>
+                      </div>
+                      {items.length > 0 && (
+                        <p className="mt-1 text-xs text-stone-500">
+                          {items
+                            .slice(0, 3)
+                            .map((item) => `${item.insumo_nombre}: ${item.cantidad_por_unidad} ${item.unidad_base}`)
+                            .join(" · ")}
+                          {items.length > 3 ? ` · +${items.length - 3} más` : ""}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {items.length > 0 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          title="Ver receta"
+                          aria-label={`Ver receta de ${producto.nombre}`}
+                          onClick={() => void abrirReceta(producto.id, "ver")}
+                        >
+                          <Eye className="h-4 w-4" />
+                        </Button>
+                      )}
+                      {canRecipes && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          title={items.length > 0 ? "Editar receta" : "Crear receta"}
+                          aria-label={items.length > 0 ? `Editar receta de ${producto.nombre}` : `Crear receta de ${producto.nombre}`}
+                          onClick={() => void abrirReceta(producto.id, "editar")}
+                        >
+                          {items.length > 0 ? <Pencil className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                        </Button>
+                      )}
+                      {canRecipes && items.length > 0 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="danger"
+                          title="Eliminar receta"
+                          aria-label={`Eliminar receta de ${producto.nombre}`}
+                          onClick={() => void eliminarReceta(producto.id)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+      )}
+
+      {tab === "receta" && recetaModo !== "listado" && (
         <Card className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle>Receta por unidad</CardTitle>
-            <Badge color={recetaExiste ? "success" : "warning"}>
-              {recetaExiste ? "Receta configurada" : "Sin receta"}
-            </Badge>
-          </div>
-          <p className="text-sm text-stone-500">
-            Registra cuánto consume cada insumo en su unidad base por unidad producida. Sin receta,
-            la producción solo incrementa el producto terminado.
-          </p>
-          {productos.length === 0 ? (
-            <p className="text-sm text-stone-500">Primero marca productos como producibles.</p>
-          ) : (
-            <form onSubmit={guardarReceta} className="space-y-3">
-              <ProductSearchSelect
-                options={opcionesProducto}
-                value={productoId}
-                allowEmpty={false}
-                placeholder="Buscar producto de la receta…"
-                onChange={(id) => {
-                  setProductoId(id);
-                  setRecetaExiste(false);
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                title="Volver a recetas"
+                aria-label="Volver a recetas"
+                onClick={() => {
+                  setRecetaModo("listado");
                   setError("");
                   setMsg("");
                 }}
-              />
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+              <CardTitle>{productos.find((p) => p.id === productoId)?.nombre ?? "Receta"}</CardTitle>
+            </div>
+            <Badge color={recetaExiste ? "success" : "warning"}>
+              {recetaModo === "ver" ? "Consulta" : recetaExiste ? "Editar receta" : "Nueva receta"}
+            </Badge>
+          </div>
+
+          {cargandoReceta ? (
+            <p className="py-4 text-sm text-stone-500">Cargando receta…</p>
+          ) : recetaModo === "ver" ? (
+            <ul className="divide-y">
+              {lineas.map((line) => {
+                const insumo = insumos.find((item) => item.id === line.insumo_id);
+                return (
+                  <li key={line.insumo_id} className="flex items-center justify-between gap-3 py-3 text-sm">
+                    <span className="font-medium">{insumo?.nombre ?? "Insumo"}</span>
+                    <span className="text-stone-600">
+                      {line.cantidad_por_unidad} {insumo?.unidad_base ?? "unidad"}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <form onSubmit={guardarReceta} className="space-y-3">
               {lineas.map((line, idx) => (
-                <div key={idx} className="grid gap-2 sm:grid-cols-[1fr_8rem_auto]">
+                <div key={`${idx}-${line.insumo_id}`} className="grid gap-2 sm:grid-cols-[1fr_8rem_auto]">
                   <ProductSearchSelect
                     options={opcionesInsumo}
                     value={line.insumo_id}
@@ -463,7 +576,6 @@ export function ProduccionClient() {
                     emptyLabel="Elegir insumo"
                     placeholder="Buscar insumo…"
                     onChange={(id) => {
-                      if (!canRecipes) return;
                       const next = [...lineas];
                       next[idx] = { ...line, insumo_id: id };
                       setLineas(next);
@@ -473,62 +585,52 @@ export function ProduccionClient() {
                     type="number"
                     min="0.001"
                     step="0.001"
-                    placeholder="Por unidad"
+                    placeholder="Cantidad"
                     value={line.cantidad_por_unidad}
-                    disabled={!canRecipes}
-                    onChange={(e) => {
+                    onChange={(event) => {
                       const next = [...lineas];
-                      next[idx] = { ...line, cantidad_por_unidad: e.target.value };
+                      next[idx] = { ...line, cantidad_por_unidad: event.target.value };
                       setLineas(next);
                     }}
                   />
-                  {canRecipes && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      title="Quitar insumo"
-                      aria-label="Quitar insumo de la receta"
-                      onClick={() => setLineas(lineas.filter((_, i) => i !== idx))}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  )}
-                </div>
-              ))}
-              {canRecipes && (
-                <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
-                    variant="secondary"
-                    onClick={() =>
-                      setLineas([...lineas, { insumo_id: "", cantidad_por_unidad: "" }])
-                    }
-                    className="gap-2"
+                    variant="ghost"
+                    title="Quitar insumo"
+                    aria-label="Quitar insumo de la receta"
+                    onClick={() => setLineas(lineas.filter((_, index) => index !== idx))}
                   >
-                    <Plus className="h-4 w-4" />
-                    Agregar insumo
+                    <Trash2 className="h-4 w-4" />
                   </Button>
-                  <Button type="submit" disabled={loading} className="gap-2">
-                    <Save className="h-4 w-4" />
-                    {loading ? "Guardando…" : "Guardar receta"}
-                  </Button>
-                  {recetaExiste && (
-                    <Button
-                      type="button"
-                      variant="danger"
-                      className="gap-2"
-                      disabled={loading}
-                      onClick={() => void eliminarReceta()}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      Eliminar receta
-                    </Button>
-                  )}
                 </div>
-              )}
-              {!canRecipes && (
-                <p className="text-xs text-stone-500">Puedes consultar la receta, no editarla.</p>
-              )}
+              ))}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="gap-2"
+                  onClick={() => setLineas([...lineas, { insumo_id: "", cantidad_por_unidad: "" }])}
+                >
+                  <Plus className="h-4 w-4" />
+                  Agregar insumo
+                </Button>
+                <Button type="submit" disabled={loading} className="gap-2">
+                  <Save className="h-4 w-4" />
+                  {loading ? "Guardando…" : "Guardar receta"}
+                </Button>
+                {recetaExiste && (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    className="gap-2"
+                    disabled={loading}
+                    onClick={() => void eliminarReceta()}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Eliminar receta
+                  </Button>
+                )}
+              </div>
             </form>
           )}
         </Card>
