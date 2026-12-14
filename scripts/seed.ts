@@ -92,6 +92,7 @@ async function seed() {
     const numericName = /^\d+$/.test(p.nombre);
     if (!knownId && numericName) {
       const isPan = /pan /i.test(p.categoria);
+      const producible = false;
       return {
         panaderia_id: panaderiaId,
         categoria_id: isPan ? fallbackPan : fallbackPostres,
@@ -99,8 +100,15 @@ async function seed() {
         precio: Number(p.nombre) || p.precio,
         disponible: p.disponible,
         orden: p.orden,
+        tipo: "venta",
+        producible,
+        control_stock: producible,
+        unidad_base: "unidad",
+        rendimiento_por_unidad: 1,
+        merma_porcentaje: 0,
       };
     }
+    const producible = false;
     return {
       panaderia_id: panaderiaId,
       categoria_id: knownId ?? fallbackPostres,
@@ -108,6 +116,12 @@ async function seed() {
       precio: p.precio,
       disponible: p.disponible,
       orden: p.orden,
+      tipo: "venta",
+      producible,
+      control_stock: producible,
+      unidad_base: "unidad",
+      rendimiento_por_unidad: 1,
+      merma_porcentaje: 0,
     };
   });
 

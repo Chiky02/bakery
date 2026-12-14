@@ -16,6 +16,8 @@ type ProdRow = {
   id: string;
   nombre: string;
   stock?: number | null;
+  unidad_base?: string;
+  rendimiento_por_unidad?: number;
   receta_count?: number;
   receta_items?: Array<{
     insumo_id: string;
@@ -149,6 +151,20 @@ export function ProduccionClient() {
   useEffect(() => {
     setRecetaPage(1);
   }, [productos.length]);
+
+  function actualizarNumeroTandas(idx: number, cantidad: string) {
+    const next = [...lineasTanda];
+    const line = next[idx]!;
+    const producto = productos.find((item) => item.id === line.producto_id);
+    const tandas = Number(cantidad) || 0;
+    const cantidadTeorica = Number(producto?.rendimiento_por_unidad ?? 0) * tandas;
+    next[idx] = {
+      ...line,
+      cantidad,
+      cantidad_real: cantidadTeorica > 0 ? String(cantidadTeorica) : line.cantidad_real,
+    };
+    setLineasTanda(next);
+  }
 
   const opcionesProducto = useMemo(
     () =>
@@ -441,8 +457,16 @@ export function ProduccionClient() {
                         allowEmpty={false}
                         placeholder="Buscar pan, galletas…"
                         onChange={(id) => {
+                          const producto = productos.find((item) => item.id === id);
+                          const tandas = Number(line.cantidad) || 1;
+                          const teórica = Number(producto?.rendimiento_por_unidad ?? 0) * tandas;
                           const next = [...lineasTanda];
-                          next[idx] = { ...line, producto_id: id };
+                          next[idx] = {
+                            ...line,
+                            producto_id: id,
+                            cantidad_real: teórica > 0 ? String(teórica) : "",
+                            consumo_real: {},
+                          };
                           setLineasTanda(next);
                         }}
                       />
@@ -455,13 +479,20 @@ export function ProduccionClient() {
                         step="0.001"
                         placeholder="Ej. 2 tandas"
                         value={line.cantidad}
-                        onChange={(e) => {
-                          const next = [...lineasTanda];
-                          next[idx] = { ...line, cantidad: e.target.value };
-                          setLineasTanda(next);
-                        }}
+                        onChange={(e) => actualizarNumeroTandas(idx, e.target.value)}
                       />
-                      <label className="mt-2 block text-xs font-medium text-stone-500">Cantidad real producida</label>
+                      <label className="mt-2 block text-xs font-medium text-stone-500">
+                        Cantidad real producida
+                        {(() => {
+                          const producto = productos.find((item) => item.id === line.producto_id);
+                          const teórica = Number(producto?.rendimiento_por_unidad ?? 0) * (Number(line.cantidad) || 0);
+                          const real = Number(line.cantidad_real) || 0;
+                          if (!producto || teórica <= 0 || real <= 0) return null;
+                          const diferencia = real - teórica;
+                          const merma = teórica > 0 ? (diferencia / teórica) * 100 : 0;
+                          return ` · teórico ${teórica} · diferencia ${diferencia >= 0 ? "+" : ""}${diferencia} · variación ${merma.toFixed(2)}%`;
+                        })()}
+                      </label>
                       <Input
                         type="number"
                         min="0.001"

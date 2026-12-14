@@ -4,7 +4,10 @@ ALTER TABLE public.produccion_registros
   ADD COLUMN IF NOT EXISTS anulado BOOLEAN NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS anulado_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS anulado_por UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
-  ADD COLUMN IF NOT EXISTS nota_anulacion TEXT;
+  ADD COLUMN IF NOT EXISTS nota_anulacion TEXT,
+  ADD COLUMN IF NOT EXISTS cantidad_real NUMERIC,
+  ADD COLUMN IF NOT EXISTS modo_consumo TEXT NOT NULL DEFAULT 'receta'
+    CHECK (modo_consumo IN ('receta', 'real'));
 
 ALTER TABLE public.recepcion_items
   ADD COLUMN IF NOT EXISTS cantidad_base NUMERIC(14, 3) NOT NULL DEFAULT 0;
@@ -412,7 +415,8 @@ GRANT EXECUTE ON FUNCTION public.recibir_recepcion(UUID) TO authenticated;
 CREATE OR REPLACE FUNCTION public.registrar_produccion(
   p_producto UUID,
   p_cantidad NUMERIC,
-  p_notas TEXT DEFAULT NULL
+  p_notas TEXT DEFAULT NULL,
+  p_cantidad_real NUMERIC DEFAULT NULL
 )
 RETURNS UUID
 LANGUAGE plpgsql
@@ -426,6 +430,7 @@ DECLARE
   v_need NUMERIC;
   v_remaining NUMERIC;
   v_take NUMERIC;
+  v_real NUMERIC;
   v_id UUID;
 BEGIN
   IF auth.uid() IS NULL THEN
@@ -474,11 +479,13 @@ BEGIN
     END IF;
   END LOOP;
 
+  v_real := COALESCE(p_cantidad_real, p_cantidad * v_prod.rendimiento_por_unidad);
+
   INSERT INTO public.produccion_registros (
     panaderia_id, producto_id, cantidad, notas, creado_por
   ) VALUES (
     v_prod.panaderia_id, p_producto,
-    p_cantidad * v_prod.rendimiento_por_unidad,
+    v_real,
     NULLIF(btrim(COALESCE(p_notas, '')), ''), auth.uid()
   )
   RETURNING id INTO v_id;
@@ -489,7 +496,7 @@ BEGIN
 
   PERFORM public.ajustar_stock(
     p_producto,
-    p_cantidad * v_prod.rendimiento_por_unidad,
+    v_real,
     'produccion', v_id::text,
     COALESCE(NULLIF(btrim(COALESCE(p_notas, '')), ''), 'Producción')
   );
@@ -546,8 +553,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.registrar_produccion(UUID, NUMERIC, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.registrar_produccion(UUID, NUMERIC, TEXT) TO authenticated;
+REVOKE ALL ON FUNCTION public.registrar_produccion(UUID, NUMERIC, TEXT, NUMERIC) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.registrar_produccion(UUID, NUMERIC, TEXT, NUMERIC) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.anular_produccion(
   p_produccion UUID,

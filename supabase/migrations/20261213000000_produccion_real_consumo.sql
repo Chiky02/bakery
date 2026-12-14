@@ -52,7 +52,7 @@ BEGIN
     END IF;
     v_seen := v_seen || v_producto::text;
 
-    v_produccion := public.registrar_produccion(v_producto, v_tandas, p_notas);
+    v_produccion := public.registrar_produccion(v_producto, v_tandas, p_notas, v_real);
 
     IF v_real IS NOT NULL OR (v_insumos IS NOT NULL AND jsonb_typeof(v_insumos) = 'array') THEN
       UPDATE public.produccion_registros
