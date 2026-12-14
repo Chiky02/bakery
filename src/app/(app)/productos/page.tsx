@@ -104,7 +104,9 @@ export default function ProductosPage() {
         .from("productos")
         .select("*, categorias(*)")
         .eq("panaderia_id", panaderiaId)
-        .order("orden"),
+        .order("orden")
+        .order("nombre")
+        .order("id"),
     ]);
     setCategorias((cats as Categoria[]) ?? []);
     const all = (prods as Producto[]) ?? [];

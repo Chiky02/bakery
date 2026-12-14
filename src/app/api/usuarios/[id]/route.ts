@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireApiContext } from "@/lib/api-context";
 import { hasPermiso } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
+import { getServiceClient } from "@/lib/supabase/admin";
 import { z } from "zod";
 
 const patchSchema = z.object({
@@ -32,7 +33,7 @@ export async function PATCH(
     const supabase = await createClient();
     const { data: member } = await supabase
       .from("miembros")
-      .select("id, user_id, panaderia_id")
+      .select("id, user_id, panaderia_id, rol")
       .eq("id", id)
       .eq("panaderia_id", ctx.panaderia.id)
       .maybeSingle();
@@ -40,7 +41,25 @@ export async function PATCH(
     if (!member) return NextResponse.json({ error: "Miembro no encontrado" }, { status: 404 });
 
     const updates: Record<string, unknown> = {};
-    if (body.activo !== undefined) updates.activo = body.activo;
+    if (body.activo !== undefined) {
+      if (ctx.plataformaAdmin) {
+        const admin = getServiceClient();
+        const { error: profileError } = await admin
+          .from("profiles")
+          .update({ activo: body.activo, ...(body.activo ? {} : { panaderia_activa_id: null }) })
+          .eq("id", member.user_id);
+        if (profileError) return NextResponse.json({ error: profileError.message }, { status: 400 });
+      }
+      updates.activo = body.activo;
+    }
+
+    if (!ctx.plataformaAdmin && body.activo === false && member.rol === "dueno") {
+      return NextResponse.json({ error: "No puedes desactivar al dueño del local" }, { status: 403 });
+    }
+
+    if (member.user_id === ctx.profile.id) {
+      return NextResponse.json({ error: "No puedes desactivar o cambiar tu propia cuenta desde aquí" }, { status: 400 });
+    }
 
     if (body.role_id) {
       const { data: role } = await supabase
@@ -54,6 +73,9 @@ export async function PATCH(
         return NextResponse.json({ error: "Rol inválido" }, { status: 400 });
       }
       updates.role_id = role.id;
+      if (!ctx.plataformaAdmin && role.rol_base === "dueno") {
+        return NextResponse.json({ error: "Solo el administrador de plataforma puede asignar el rol Dueño" }, { status: 403 });
+      }
       updates.rol = role.rol_base;
     }
 

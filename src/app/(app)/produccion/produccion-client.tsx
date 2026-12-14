@@ -28,6 +28,8 @@ type ProdRow = {
 type Registro = {
   id: string;
   cantidad: number;
+  cantidad_real?: number | null;
+  modo_consumo?: "receta" | "real";
   notas?: string | null;
   created_at: string;
   anulado?: boolean;
@@ -40,13 +42,19 @@ type Insumo = { id: string; nombre: string; stock?: number | null; unidad_base?:
 
 type RecetaLine = { insumo_id: string; cantidad_por_unidad: string };
 
-type LineaTanda = { key: string; producto_id: string; cantidad: string };
+type LineaTanda = {
+  key: string;
+  producto_id: string;
+  cantidad: string;
+  cantidad_real: string;
+  consumo_real: Record<string, string>;
+};
 
 type Tab = "registrar" | "historial" | "receta";
 type RecetaModo = "listado" | "ver" | "editar";
 
 function lineaVacia(): LineaTanda {
-  return { key: crypto.randomUUID(), producto_id: "", cantidad: "" };
+  return { key: crypto.randomUUID(), producto_id: "", cantidad: "", cantidad_real: "", consumo_real: {} };
 }
 
 export function ProduccionClient() {
@@ -175,7 +183,11 @@ export function ProduccionClient() {
   async function cargarVistaPrevia() {
     const tandas = lineasTanda
       .filter((line) => line.producto_id && Number(line.cantidad) > 0)
-      .map((line) => ({ producto_id: line.producto_id, tandas: Number(line.cantidad) }));
+      .map((line) => ({
+        producto_id: line.producto_id,
+        tandas: Number(line.cantidad),
+        consumo_real: line.consumo_real,
+      }));
     if (tandas.length === 0) {
       setPreview({ loading: false, items: [] });
       return;
@@ -188,7 +200,10 @@ export function ProduccionClient() {
       if (!res.ok) continue;
       for (const item of body.items ?? []) {
         const insumo = (body.insumos ?? []).find((candidate: Insumo) => candidate.id === item.insumo_id);
-        const necesario = Number(item.cantidad_por_unidad) * tanda.tandas;
+        const real = Number(tanda.consumo_real[item.insumo_id] || 0);
+        const necesario = real > 0
+          ? real
+          : Number(item.cantidad_por_unidad) * tanda.tandas;
         const previo = agregados.get(item.insumo_id);
         agregados.set(item.insumo_id, {
           nombre: insumo?.nombre ?? "Insumo",
@@ -229,7 +244,14 @@ export function ProduccionClient() {
     setMsg("");
     const items = lineasTanda
       .filter((l) => l.producto_id && Number(l.cantidad) > 0)
-      .map((l) => ({ producto_id: l.producto_id, cantidad: Number(l.cantidad) }));
+      .map((l) => ({
+        producto_id: l.producto_id,
+        cantidad: Number(l.cantidad),
+        cantidad_real: l.cantidad_real ? Number(l.cantidad_real) : undefined,
+        consumos_reales: Object.entries(l.consumo_real)
+          .filter(([, cantidad]) => Number(cantidad) > 0)
+          .map(([insumo_id, cantidad]) => ({ insumo_id, cantidad: Number(cantidad) })),
+      }));
     if (items.length === 0) {
       setError("Agrega al menos un producto con cantidad.");
       return;
@@ -409,50 +431,96 @@ export function ProduccionClient() {
           ) : (
             <form onSubmit={registrar} className="space-y-3">
               {lineasTanda.map((line, idx) => (
-                <div key={line.key} className="grid gap-2 sm:grid-cols-[1fr_8rem_auto]">
-                  <div>
-                    {idx === 0 && (
-                      <label className="mb-1 block text-sm font-medium">Producto</label>
-                    )}
-                    <ProductSearchSelect
-                      options={opcionesProducto}
-                      value={line.producto_id}
-                      allowEmpty={false}
-                      placeholder="Buscar pan, galletas…"
-                      onChange={(id) => {
-                        const next = [...lineasTanda];
-                        next[idx] = { ...line, producto_id: id };
-                        setLineasTanda(next);
-                      }}
-                    />
+                <div key={line.key} className="space-y-2">
+                  <div className="grid gap-2 sm:grid-cols-[1fr_8rem_auto]">
+                    <div>
+                      {idx === 0 && <label className="mb-1 block text-sm font-medium">Producto</label>}
+                      <ProductSearchSelect
+                        options={opcionesProducto}
+                        value={line.producto_id}
+                        allowEmpty={false}
+                        placeholder="Buscar pan, galletas…"
+                        onChange={(id) => {
+                          const next = [...lineasTanda];
+                          next[idx] = { ...line, producto_id: id };
+                          setLineasTanda(next);
+                        }}
+                      />
+                    </div>
+                    <div>
+                      {idx === 0 && <label className="mb-1 block text-sm font-medium">Número de tandas</label>}
+                      <Input
+                        type="number"
+                        min="0.001"
+                        step="0.001"
+                        placeholder="Ej. 2 tandas"
+                        value={line.cantidad}
+                        onChange={(e) => {
+                          const next = [...lineasTanda];
+                          next[idx] = { ...line, cantidad: e.target.value };
+                          setLineasTanda(next);
+                        }}
+                      />
+                      <label className="mt-2 block text-xs font-medium text-stone-500">Cantidad real producida</label>
+                      <Input
+                        type="number"
+                        min="0.001"
+                        step="0.001"
+                        placeholder="Ej. 185 unidades"
+                        value={line.cantidad_real}
+                        onChange={(e) => {
+                          const next = [...lineasTanda];
+                          next[idx] = { ...line, cantidad_real: e.target.value };
+                          setLineasTanda(next);
+                        }}
+                      />
+                    </div>
+                    <div className={idx === 0 ? "sm:pt-6" : ""}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={lineasTanda.length === 1}
+                        onClick={() => setLineasTanda(lineasTanda.filter((l) => l.key !== line.key))}
+                      >
+                        Quitar
+                      </Button>
+                    </div>
                   </div>
-                  <div>
-                    {idx === 0 && (
-                      <label className="mb-1 block text-sm font-medium">Número de tandas</label>
-                    )}
-                    <Input
-                      type="number"
-                      min="0.001"
-                      step="0.001"
-                      placeholder="Ej. 2 tandas"
-                      value={line.cantidad}
-                      onChange={(e) => {
-                        const next = [...lineasTanda];
-                        next[idx] = { ...line, cantidad: e.target.value };
-                        setLineasTanda(next);
-                      }}
-                    />
-                  </div>
-                  <div className={idx === 0 ? "sm:pt-6" : ""}>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      disabled={lineasTanda.length === 1}
-                      onClick={() => setLineasTanda(lineasTanda.filter((l) => l.key !== line.key))}
-                    >
-                      Quitar
-                    </Button>
-                  </div>
+                  {line.producto_id && (
+                    <Card className="space-y-2 border-stone-200">
+                      <p className="text-xs font-medium text-stone-600">Consumo real opcional por tanda</p>
+                      {(() => {
+                        const producto = productos.find((item) => item.id === line.producto_id);
+                        const receta = producto?.receta_items ?? [];
+                        if (receta.length === 0) {
+                          return <p className="text-xs text-stone-500">No hay receta configurada.</p>;
+                        }
+                        return receta.map((item) => (
+                          <div key={item.insumo_id} className="grid gap-2 sm:grid-cols-[1fr_10rem]">
+                            <p className="text-sm">{item.insumo_nombre}</p>
+                            <Input
+                              type="number"
+                              min="0"
+                              step="0.001"
+                              placeholder={`${item.unidad_base} usados`}
+                              value={line.consumo_real[item.insumo_id] ?? ""}
+                              onChange={(event) => {
+                                const next = [...lineasTanda];
+                                next[idx] = {
+                                  ...line,
+                                  consumo_real: {
+                                    ...line.consumo_real,
+                                    [item.insumo_id]: event.target.value,
+                                  },
+                                };
+                                setLineasTanda(next);
+                              }}
+                            />
+                          </div>
+                        ));
+                      })()}
+                    </Card>
+                  )}
                 </div>
               ))}
               <div>
@@ -529,7 +597,9 @@ export function ProduccionClient() {
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge color={r.anulado ? "danger" : "success"}>
-                      {r.anulado ? "Anulada" : `+${r.cantidad}`}
+                      {r.anulado
+                        ? "Anulada"
+                        : `+${r.cantidad_real ?? r.cantidad}${r.cantidad_real != null ? " reales" : ""}`}
                     </Badge>
                     {!r.anulado && canCreate && (
                       <Button
@@ -715,18 +785,24 @@ export function ProduccionClient() {
                       setLineas(next);
                     }}
                   />
-                  <Input
-                    type="number"
-                    min="0.001"
-                    step="0.001"
-                    placeholder="Cantidad por tanda"
-                    value={line.cantidad_por_unidad}
-                    onChange={(event) => {
-                      const next = [...lineas];
-                      next[idx] = { ...line, cantidad_por_unidad: event.target.value };
-                      setLineas(next);
-                    }}
-                  />
+                  <div>
+                    <label className="block text-xs text-stone-500" htmlFor={`receta-cantidad-${idx}`}>
+                      Cantidad ({insumos.find((item) => item.id === line.insumo_id)?.unidad_base || "selecciona insumo"})
+                    </label>
+                    <Input
+                      id={`receta-cantidad-${idx}`}
+                      type="number"
+                      min="0.001"
+                      step="0.001"
+                      placeholder="Por tanda"
+                      value={line.cantidad_por_unidad}
+                      onChange={(event) => {
+                        const next = [...lineas];
+                        next[idx] = { ...line, cantidad_por_unidad: event.target.value };
+                        setLineas(next);
+                      }}
+                    />
+                  </div>
                   <Button
                     type="button"
                     variant="ghost"

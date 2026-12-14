@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { CatalogImporter } from "@/components/app/catalog-importer";
 import { ArrowLeft, Pencil, Settings2, Trash2, Plus } from "lucide-react";
 import { formatCOP } from "@/lib/format";
+import Link from "next/link";
 
 const PAGE_SIZE = 20;
 
@@ -23,6 +24,7 @@ export default function InsumosPage() {
   const canCreate = hasPermiso("insumos_crear", permisos, rol);
   const canCategorias = hasPermiso("productos_categorias", permisos, rol);
   const canAdjustStock = hasPermiso("inventario_ajustar", permisos, rol);
+  const canInventario = hasPermiso("inventario", permisos, rol);
   const canManageUnidades = rol === "dueno" || rol === "admin" || plataformaAdmin;
   const [items, setItems] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
@@ -550,6 +552,15 @@ export default function InsumosPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge color="info">Stock {i.stock ?? 0} {i.unidad_base ?? "unidad"}</Badge>
+                  {i.lote_controlado && (
+                    canInventario ? (
+                      <Link href="/inventario#lotes" className="text-xs font-medium text-orange-700 underline">
+                        Lotes y vencimientos
+                      </Link>
+                    ) : (
+                      <Badge color="warning">Control de lote</Badge>
+                    )
+                  )}
                   {canAdjustStock && (
                     <>
                       <Button size="sm" variant="secondary" onClick={() => ajustar(i.id, 1)}>

@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 
 const LOTES_PAGE_SIZE = 20;
+const PRODUCTOS_PAGE_SIZE = 20;
 
 type Lote = {
   id: string;
@@ -50,6 +51,7 @@ export function InventarioClient({
   const [productos, setProductos] = useState(initialProductos);
   const [q, setQ] = useState("");
   const [soloBajos, setSoloBajos] = useState(false);
+  const [productosPage, setProductosPage] = useState(1);
   const [msg, setMsg] = useState("");
   const [ajusteId, setAjusteId] = useState<string | null>(null);
   const [ajusteQty, setAjusteQty] = useState("");
@@ -77,6 +79,13 @@ export function InventarioClient({
       );
     });
   }, [productos, q, soloBajos]);
+
+  const productosTotalPages = Math.max(1, Math.ceil(filtered.length / PRODUCTOS_PAGE_SIZE));
+  const productosCurrentPage = Math.min(productosPage, productosTotalPages);
+  const productosPageItems = filtered.slice(
+    (productosCurrentPage - 1) * PRODUCTOS_PAGE_SIZE,
+    productosCurrentPage * PRODUCTOS_PAGE_SIZE,
+  );
 
   const lotesTotalPages = Math.max(1, Math.ceil(lotes.length / LOTES_PAGE_SIZE));
   const lotesCurrentPage = Math.min(lotesPage, lotesTotalPages);
@@ -121,12 +130,16 @@ export function InventarioClient({
   const loadLotes = useCallback(async () => {
     if (!panaderiaId) return;
     const supabase = createClient();
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("insumo_lotes")
       .select("*, productos(nombre), proveedores(nombre)")
       .eq("panaderia_id", panaderiaId)
       .gt("cantidad_disponible", 0)
       .order("fecha_vencimiento", { ascending: true, nullsFirst: false });
+    if (error) {
+      setMsg(`No se pudieron cargar los lotes: ${error.message}`);
+      return;
+    }
     setLotes((data as Lote[]) ?? []);
   }, [panaderiaId]);
 
@@ -259,7 +272,7 @@ export function InventarioClient({
         </Card>
       </div>
 
-      <Card className="space-y-3">
+      <Card id="lotes" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle>Lotes disponibles</CardTitle>
           <Badge color="info">FEFO por vencimiento</Badge>
@@ -372,7 +385,10 @@ export function InventarioClient({
             <Input
               className="mt-1"
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setProductosPage(1);
+              }}
               placeholder="Nombre o código…"
             />
           </div>
@@ -380,14 +396,17 @@ export function InventarioClient({
             <input
               type="checkbox"
               checked={soloBajos}
-              onChange={(e) => setSoloBajos(e.target.checked)}
+              onChange={(e) => {
+                setSoloBajos(e.target.checked);
+                setProductosPage(1);
+              }}
             />
             Solo bajos
           </label>
         </div>
 
         <ul className="divide-y">
-          {filtered.map((p) => {
+          {productosPageItems.map((p) => {
             const stock = Number(p.stock ?? 0);
             const min = Number(p.stock_minimo ?? 0);
             const bajo = stock <= min;
@@ -445,6 +464,21 @@ export function InventarioClient({
             </li>
           )}
         </ul>
+        {productosTotalPages > 1 && (
+          <nav aria-label="Paginación del inventario" className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+            <p className="text-xs text-stone-500">
+              Página {productosCurrentPage} de {productosTotalPages} · {filtered.length} productos
+            </p>
+            <div className="flex gap-2">
+              <Button type="button" size="sm" variant="secondary" disabled={productosCurrentPage <= 1} onClick={() => setProductosPage(productosCurrentPage - 1)}>
+                Anterior
+              </Button>
+              <Button type="button" size="sm" variant="secondary" disabled={productosCurrentPage >= productosTotalPages} onClick={() => setProductosPage(productosCurrentPage + 1)}>
+                Siguiente
+              </Button>
+            </div>
+          </nav>
+        )}
       </Card>
 
       {canAdjustStock && ajusteId && (

@@ -6,6 +6,11 @@ import { hasPermiso } from "@/lib/permissions";
 const itemSchema = z.object({
   producto_id: z.string().uuid(),
   cantidad: z.number().positive().max(100_000),
+  cantidad_real: z.number().positive().max(100_000).optional(),
+  consumos_reales: z.array(z.object({
+    insumo_id: z.string().uuid(),
+    cantidad: z.number().positive().max(1_000_000),
+  })).max(40).optional(),
 });
 
 const crearSchema = z.object({
@@ -27,7 +32,7 @@ export async function GET() {
   ] = await Promise.all([
       supabase
         .from("produccion_registros")
-        .select("id, producto_id, cantidad, notas, creado_por, created_at, anulado, anulado_at, nota_anulacion, productos(nombre)")
+        .select("id, producto_id, cantidad, cantidad_real, modo_consumo, notas, creado_por, created_at, anulado, anulado_at, nota_anulacion, productos(nombre)")
         .eq("panaderia_id", ctx.panaderia.id)
         .order("created_at", { ascending: false })
         .limit(80),
@@ -115,8 +120,23 @@ export async function POST(request: Request) {
   }
 
   const notas = body.notas?.trim() || null;
+  const rpcItems = body.items.map((item) => {
+    const original = item as typeof item & {
+      cantidad_real?: number;
+      consumos_reales?: Array<{ insumo_id: string; cantidad: number }>;
+    };
+    return {
+      producto_id: original.producto_id,
+      cantidad: original.cantidad,
+      ...(original.cantidad_real ? { cantidad_real: original.cantidad_real } : {}),
+      ...(original.consumos_reales?.length
+        ? { consumos_reales: original.consumos_reales }
+        : {}),
+    };
+  });
+
   const { data, error } = await supabase.rpc("registrar_produccion_lote", {
-    p_items: body.items,
+    p_items: rpcItems,
     p_notas: notas,
   });
 

@@ -64,21 +64,45 @@ export const getSessionContext = cache(async (): Promise<SessionContext | null> 
   if (!user) return null;
 
   const supabase = await createClient();
-  const [profile, membershipsRes] = await Promise.all([
+  const [profile, membershipsRes, panaderiasRes] = await Promise.all([
     getSessionProfile(),
     supabase
       .from("miembros")
       .select("*, panaderias(*), roles(*, role_permisos(permiso))")
       .eq("user_id", user.id)
       .eq("activo", true),
+    supabase
+      .from("panaderias")
+      .select("*")
+      .eq("activa", true)
+      .order("nombre"),
   ]);
 
   if (!profile || !profile.activo) return null;
 
-  const list = (membershipsRes.data as Miembro[]) ?? [];
+  const isPlatformOperator = !!profile.plataforma_admin;
+  const actualList = (membershipsRes.data as Miembro[]) ?? [];
+  let list = actualList;
+
+  if (isPlatformOperator) {
+    const membershipById = new Map(actualList.map((member) => [member.panaderia_id, member]));
+    list = ((panaderiasRes.data as Panaderia[]) ?? []).map((panaderia) => {
+      const existing = membershipById.get(panaderia.id);
+      if (existing) return existing;
+      return {
+        id: `platform-${panaderia.id}`,
+        panaderia_id: panaderia.id,
+        user_id: user.id,
+        rol: "dueno",
+        role_id: null,
+        activo: true,
+        panaderias: panaderia,
+      } as Miembro;
+    });
+  }
+
   if (list.length === 0) return null;
 
-  const isPlatformOperator = !!profile.plataforma_admin;
   const imp = isPlatformOperator ? await readImpersonation() : null;
 
   let active =
