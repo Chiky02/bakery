@@ -674,18 +674,22 @@ export default function ProductosPage() {
                   <p className="mt-1 text-xs text-stone-500">Estos datos no eliminan la venta ni las opciones anteriores.</p>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-stone-500">Unidad base del producto</label>
+                  <label className="mb-1 block text-xs font-medium text-stone-500">Unidad de stock y receta</label>
                   <select
                     className={selectClass}
                     value={form.unidad_base}
                     onChange={(e) => setForm({ ...form, unidad_base: e.target.value })}
                     required
+                    aria-label="Unidad de stock y receta del producto"
                   >
-                    <option value="">Unidad base</option>
+                    <option value="">Selecciona la unidad</option>
                     {resolveUnidades([...unidades, form.unidad_base]).map((unidad) => (
                       <option key={unidad} value={unidad}>{unidad}</option>
                     ))}
                   </select>
+                  <p className="mt-1 text-xs text-stone-500">
+                    Unidad que aumenta al registrar producción y se usa al vender o incorporar este producto en otra receta.
+                  </p>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-stone-500">Rendimiento por tanda</label>

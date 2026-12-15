@@ -566,10 +566,7 @@ export default function RecepcionesPage() {
                       options={productos.map((p) => ({
                         id: p.id,
                         label: p.nombre,
-                        hint:
-                          p.codigo_barras
-                            ? `${p.codigo_barras} · base ${p.unidad_base ?? "unidad"}`
-                            : `base ${p.unidad_base ?? "unidad"}`,
+                        hint: `${p.codigo_barras ? `${p.codigo_barras} · ` : ""}stock: ${p.unidad_base ?? "sin unidad"} · compra: ${p.unidad_compra ?? p.unidad_base ?? "sin unidad"}`,
                       }))}
                       value={item.producto_id}
                       onChange={(id, opt) => {

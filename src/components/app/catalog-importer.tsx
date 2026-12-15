@@ -244,9 +244,11 @@ export function CatalogImporter({ kind, canImportCategories, onImportedAction }:
             </Button>
           </div>
           <p className="text-xs text-stone-500">
-            Precio en pesos y stock en unidades base. Para insumos, proveedor crea o vincula el
-            proveedor; EAN 13/14 identifica la presentación; lote y vencimiento deben registrarse
-            al recibir. El stock se modifica únicamente si tu rol permite ajustar inventario.
+            Precio en pesos. En insumos, <strong>unidad_base</strong> es la unidad de stock y recetas;
+            <strong>unidad_compra</strong> es la presentación que llega del proveedor. Por ejemplo:
+            bulto de compra × 50 kg de stock. <strong>factor_presentacion_base</strong> indica
+            cuánto stock agrega una unidad de compra. EAN 13/14 identifica la presentación; lote y
+            vencimiento se registran al recibir. El stock solo se modifica si tu rol puede ajustar inventario.
           </p>
         </Card>
       )}

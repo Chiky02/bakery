@@ -466,30 +466,42 @@ export default function InsumosPage() {
               value={precioPresentacion}
               onChange={(e) => setPrecioPresentacion(e.target.value)}
             />
-            <select
-              className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
-              value={unidadBase}
-              onChange={(e) => setUnidadBase(e.target.value)}
-              required
-              aria-label="Unidad base"
-            >
-              <option value="">Unidad base</option>
-              {unidades.map((unidad) => (
-                <option key={unidad} value={unidad}>{unidad}</option>
-              ))}
-            </select>
-            <select
-              className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
-              value={unidadCompra}
-              onChange={(e) => setUnidadCompra(e.target.value)}
-              required
-              aria-label="Unidad de compra"
-            >
-              <option value="">Unidad de compra</option>
-              {unidades.map((unidad) => (
-                <option key={unidad} value={unidad}>{unidad}</option>
-              ))}
-            </select>
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">Unidad de stock y receta</span>
+              <select
+                className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
+                value={unidadBase}
+                onChange={(e) => setUnidadBase(e.target.value)}
+                required
+                aria-label="Unidad de stock y receta"
+              >
+                <option value="">Selecciona la unidad</option>
+                {unidades.map((unidad) => (
+                  <option key={unidad} value={unidad}>{unidad}</option>
+                ))}
+              </select>
+              <span className="mt-1 block text-xs text-stone-500">
+                En esta unidad se guarda el inventario y se descuentan las recetas.
+              </span>
+            </label>
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">Unidad de compra o recepción</span>
+              <select
+                className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
+                value={unidadCompra}
+                onChange={(e) => setUnidadCompra(e.target.value)}
+                required
+                aria-label="Unidad de compra o recepción"
+              >
+                <option value="">Selecciona la presentación</option>
+                {unidades.map((unidad) => (
+                  <option key={unidad} value={unidad}>{unidad}</option>
+                ))}
+              </select>
+              <span className="mt-1 block text-xs text-stone-500">
+                Así llega del proveedor: bulto, caja, botella, paquete o la misma unidad.
+              </span>
+            </label>
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -498,22 +510,34 @@ export default function InsumosPage() {
               />
               Controlar lote y vencimiento
             </label>
-            <Input
-              type="number"
-              min="0.001"
-              step="0.001"
-              placeholder="Unidades por presentación"
-              value={unidadesPorPresentacion}
-              onChange={(e) => setUnidadesPorPresentacion(e.target.value)}
-            />
-            <Input
-              type="number"
-              min="0.001"
-              step="0.001"
-              placeholder="Factor a unidad base"
-              value={factorPresentacionBase}
-              onChange={(e) => setFactorPresentacionBase(e.target.value)}
-            />
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">Unidades dentro de la presentación</span>
+              <Input
+                type="number"
+                min="0.001"
+                step="0.001"
+                placeholder="Ej. 12 paquetes por caja"
+                value={unidadesPorPresentacion}
+                onChange={(e) => setUnidadesPorPresentacion(e.target.value)}
+              />
+              <span className="mt-1 block text-xs text-stone-500">
+                Cantidad de unidades comerciales que contiene la compra; usa 1 si llega suelta.
+              </span>
+            </label>
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">Unidad de stock por presentación</span>
+              <Input
+                type="number"
+                min="0.001"
+                step="0.001"
+                placeholder="Ej. 50 kg por bulto"
+                value={factorPresentacionBase}
+                onChange={(e) => setFactorPresentacionBase(e.target.value)}
+              />
+              <span className="mt-1 block text-xs text-stone-500">
+                Cuánto inventario agrega una unidad de compra. Ejemplo: 1 bulto = 50 kg.
+              </span>
+            </label>
             {!editId && canAdjustStock && (
               <Input
                 type="number"
