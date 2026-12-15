@@ -48,7 +48,7 @@ export async function GET() {
         .eq("panaderia_id", ctx.panaderia.id),
       supabase
         .from("productos")
-        .select("id, nombre, unidad_base")
+        .select("id, nombre, unidad_base, producible")
         .eq("panaderia_id", ctx.panaderia.id)
         .eq("tipo", "materia_prima"),
     ]);

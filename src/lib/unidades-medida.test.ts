@@ -15,6 +15,11 @@ describe("resolveUnidades", () => {
     ]);
   });
 
+  it("mantiene unidad base sin convertirla por alias", () => {
+    expect(normalizeUnidad("litros")).toBe("litro");
+    expect(normalizeUnidad("gramos")).toBe("g");
+  });
+
   it("normaliza equivalencias conocidas", () => {
     expect(normalizeUnidad("KILOGRAMO")).toBe("kg");
     expect(normalizeUnidad("Lítros")).toBe("litro");

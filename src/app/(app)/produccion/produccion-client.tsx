@@ -40,7 +40,13 @@ type Registro = {
   productos?: { nombre?: string } | null;
 };
 
-type Insumo = { id: string; nombre: string; stock?: number | null; unidad_base?: string };
+type Insumo = {
+  id: string;
+  nombre: string;
+  stock?: number | null;
+  unidad_base?: string;
+  producible?: boolean;
+};
 
 type RecetaLine = { insumo_id: string; cantidad_por_unidad: string };
 
@@ -190,7 +196,7 @@ export function ProduccionClient() {
           i.stock != null
             ? `stock ${i.stock} ${i.unidad_base ?? "unidad"}`
             : i.unidad_base
-              ? `unidad base ${i.unidad_base}`
+              ? `${i.producible ? "Producto elaborado" : "Materia prima"} · unidad base ${i.unidad_base}`
               : undefined,
       })),
     [insumos],
@@ -680,7 +686,7 @@ export function ProduccionClient() {
                         <p className="mt-1 text-xs text-stone-500">
                           {items
                             .slice(0, 3)
-                            .map((item) => `${item.insumo_nombre}: ${item.cantidad_por_unidad} ${item.unidad_base} por tanda`)
+                            .map((item) => `${item.insumo_nombre}: ${item.cantidad_por_unidad} ${item.unidad_base} por 1 tanda`)
                             .join(" · ")}
                           {items.length > 3 ? ` · +${items.length - 3} más` : ""}
                         </p>
@@ -794,7 +800,7 @@ export function ProduccionClient() {
                   <li key={line.insumo_id} className="flex items-center justify-between gap-3 py-3 text-sm">
                     <span className="font-medium">{insumo?.nombre ?? "Insumo"}</span>
                     <span className="text-stone-600">
-                      {line.cantidad_por_unidad} {insumo?.unidad_base ?? "unidad"}
+                      {line.cantidad_por_unidad} {insumo?.unidad_base ?? "unidad"} por 1 tanda
                     </span>
                   </li>
                 );
@@ -818,7 +824,7 @@ export function ProduccionClient() {
                   />
                   <div>
                     <label className="block text-xs text-stone-500" htmlFor={`receta-cantidad-${idx}`}>
-                      Cantidad ({insumos.find((item) => item.id === line.insumo_id)?.unidad_base || "selecciona insumo"})
+                      Cantidad por tanda ({insumos.find((item) => item.id === line.insumo_id)?.unidad_base || "selecciona insumo"})
                     </label>
                     <Input
                       id={`receta-cantidad-${idx}`}

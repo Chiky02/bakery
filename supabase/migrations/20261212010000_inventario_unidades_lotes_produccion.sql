@@ -462,15 +462,14 @@ BEGIN
 
   FOR v_item IN
     SELECT ri.insumo_id, ri.cantidad_por_unidad, p.stock, p.nombre,
-           p.panaderia_id, p.tipo
+           p.panaderia_id, p.tipo, p.producible
     FROM public.receta_items ri
     JOIN public.productos p ON p.id = ri.insumo_id
     WHERE ri.producto_id = p_producto
       AND ri.panaderia_id = v_prod.panaderia_id
     FOR UPDATE OF p
   LOOP
-    IF v_item.panaderia_id <> v_prod.panaderia_id
-       OR COALESCE(v_item.tipo::text, 'venta') <> 'materia_prima' THEN
+    IF v_item.panaderia_id <> v_prod.panaderia_id THEN
       RAISE EXCEPTION 'La receta tiene un insumo inválido';
     END IF;
     v_need := v_item.cantidad_por_unidad * p_cantidad * (1 + v_prod.merma_porcentaje / 100);
@@ -502,50 +501,63 @@ BEGIN
   );
 
   FOR v_item IN
-    SELECT insumo_id, cantidad_por_unidad
-    FROM public.receta_items
-    WHERE producto_id = p_producto
-      AND panaderia_id = v_prod.panaderia_id
+    SELECT ri.insumo_id, ri.cantidad_por_unidad,
+           p.producible, p.tipo
+    FROM public.receta_items ri
+    JOIN public.productos p ON p.id = ri.insumo_id
+    WHERE ri.producto_id = p_producto
+      AND ri.panaderia_id = v_prod.panaderia_id
   LOOP
     v_need := v_item.cantidad_por_unidad * p_cantidad * (1 + v_prod.merma_porcentaje / 100);
 
-    PERFORM public.ajustar_stock(
-      v_item.insumo_id,
-      -v_need,
-      'produccion',
-      v_id::text,
-      'Consumo por producción'
-    );
-
-    v_remaining := v_need;
-    FOR v_lote IN
-      SELECT id, cantidad_disponible
-      FROM public.insumo_lotes
-      WHERE panaderia_id = v_prod.panaderia_id
-        AND insumo_id = v_item.insumo_id
-        AND cantidad_disponible > 0
-        AND (fecha_vencimiento IS NULL OR fecha_vencimiento >= CURRENT_DATE)
-      ORDER BY fecha_vencimiento ASC NULLS LAST, created_at ASC
-      FOR UPDATE
-    LOOP
-      EXIT WHEN v_remaining <= 0;
-      v_take := LEAST(v_remaining, v_lote.cantidad_disponible);
-      UPDATE public.insumo_lotes
-      SET cantidad_disponible = cantidad_disponible - v_take,
-          updated_at = now()
-      WHERE id = v_lote.id;
-      INSERT INTO public.insumo_consumos (
-        panaderia_id, produccion_id, insumo_id, lote_id, cantidad_base,
-        costo_unitario_base, costo_total
-      ) VALUES (
-        v_prod.panaderia_id, v_id, v_item.insumo_id, v_lote.id, v_take,
-        COALESCE((SELECT costo_unitario_base FROM public.insumo_lotes WHERE id = v_lote.id), 0),
-        v_take * COALESCE((SELECT costo_unitario_base FROM public.insumo_lotes WHERE id = v_lote.id), 0)
+    IF COALESCE(v_item.producible, false)
+       OR COALESCE(v_item.tipo::text, 'venta') <> 'materia_prima' THEN
+      PERFORM public.consumir_producto_intermedio(
+        v_prod.panaderia_id,
+        v_item.insumo_id,
+        v_need,
+        v_id,
+        1
       );
-      v_remaining := v_remaining - v_take;
-    END LOOP;
-    IF v_remaining > 0 THEN
-      RAISE EXCEPTION 'Stock disponible no permite FEFO para %', v_item.insumo_id;
+    ELSE
+      PERFORM public.ajustar_stock(
+        v_item.insumo_id,
+        -v_need,
+        'produccion',
+        v_id::text,
+        'Consumo por producción'
+      );
+
+      v_remaining := v_need;
+      FOR v_lote IN
+        SELECT id, cantidad_disponible
+        FROM public.insumo_lotes
+        WHERE panaderia_id = v_prod.panaderia_id
+          AND insumo_id = v_item.insumo_id
+          AND cantidad_disponible > 0
+          AND (fecha_vencimiento IS NULL OR fecha_vencimiento >= CURRENT_DATE)
+        ORDER BY fecha_vencimiento ASC NULLS LAST, created_at ASC
+        FOR UPDATE
+      LOOP
+        EXIT WHEN v_remaining <= 0;
+        v_take := LEAST(v_remaining, v_lote.cantidad_disponible);
+        UPDATE public.insumo_lotes
+        SET cantidad_disponible = cantidad_disponible - v_take,
+            updated_at = now()
+        WHERE id = v_lote.id;
+        INSERT INTO public.insumo_consumos (
+          panaderia_id, produccion_id, insumo_id, lote_id, cantidad_base,
+          costo_unitario_base, costo_total
+        ) VALUES (
+          v_prod.panaderia_id, v_id, v_item.insumo_id, v_lote.id, v_take,
+          COALESCE((SELECT costo_unitario_base FROM public.insumo_lotes WHERE id = v_lote.id), 0),
+          v_take * COALESCE((SELECT costo_unitario_base FROM public.insumo_lotes WHERE id = v_lote.id), 0)
+        );
+        v_remaining := v_remaining - v_take;
+      END LOOP;
+      IF v_remaining > 0 THEN
+        RAISE EXCEPTION 'Stock disponible no permite FEFO para %', v_item.insumo_id;
+      END IF;
     END IF;
   END LOOP;
 

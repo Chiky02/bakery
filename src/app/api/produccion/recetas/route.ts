@@ -34,9 +34,10 @@ export async function GET(request: Request) {
       .eq("producto_id", productoId),
     supabase
       .from("productos")
-      .select("id, nombre, stock, tipo, unidad_base")
+      .select("id, nombre, stock, tipo, unidad_base, producible")
       .eq("panaderia_id", ctx.panaderia.id)
-      .eq("tipo", "materia_prima")
+      .or("tipo.eq.materia_prima,producible.eq.true")
+      .neq("id", productoId)
       .order("nombre"),
   ]);
 
