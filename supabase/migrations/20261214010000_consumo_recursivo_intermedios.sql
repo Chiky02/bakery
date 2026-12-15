@@ -76,6 +76,15 @@ BEGIN
     v_remaining := v_remaining - v_take;
   END LOOP;
 
+  IF v_remaining > 0 THEN
+    INSERT INTO public.insumo_consumos (
+      panaderia_id, produccion_id, insumo_id, lote_id, cantidad_base,
+      costo_unitario_base, costo_total
+    ) VALUES (
+      p_panaderia, p_produccion, p_producto_intermedio, NULL, v_remaining, 0, 0
+    );
+  END IF;
+
   FOR v_item IN
     SELECT ri.insumo_id, ri.cantidad_por_unidad,
            p.producible, p.tipo, p.stock, p.nombre

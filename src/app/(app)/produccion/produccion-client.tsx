@@ -194,10 +194,10 @@ export function ProduccionClient() {
         label: i.nombre,
         hint:
           i.stock != null
-            ? `stock ${i.stock} ${i.unidad_base ?? "unidad"}`
+            ? `stock ${i.stock} · unidad base ${i.unidad_base ?? "SIN DEFINIR"}`
             : i.unidad_base
               ? `${i.producible ? "Producto elaborado" : "Materia prima"} · unidad base ${i.unidad_base}`
-              : undefined,
+              : `${i.producible ? "Producto elaborado" : "Materia prima"} · unidad base SIN DEFINIR`,
       })),
     [insumos],
   );
@@ -282,6 +282,10 @@ export function ProduccionClient() {
       setError("No repitas el mismo producto. Suma la cantidad en una sola línea.");
       return;
     }
+    const conConsumoReal = items.some((i) => i.consumos_reales.length > 0);
+    if (conConsumoReal && !confirm("Usarás consumo real de insumos: se reemplazará el consumo teórico de la receta. ¿Registrar?")) {
+      return;
+    }
     setLoading(true);
     const res = await fetch("/api/produccion", {
       method: "POST",
@@ -342,6 +346,15 @@ export function ProduccionClient() {
       }));
     if (items.length === 0) {
       setError("Agrega al menos un insumo válido a la receta.");
+      return;
+    }
+    const sinUnidad = lineas.find((linea) => {
+      const insumo = insumos.find((item) => item.id === linea.insumo_id);
+      return linea.insumo_id && !insumo?.unidad_base?.trim();
+    });
+    if (sinUnidad) {
+      const insumo = insumos.find((item) => item.id === sinUnidad.insumo_id);
+      setError(`Define la unidad base de "${insumo?.nombre ?? "el insumo"}" en Materia prima antes de guardar la receta.`);
       return;
     }
     if (new Set(items.map((item) => item.insumo_id)).size !== items.length) {
@@ -824,21 +837,36 @@ export function ProduccionClient() {
                   />
                   <div>
                     <label className="block text-xs text-stone-500" htmlFor={`receta-cantidad-${idx}`}>
-                      Cantidad por tanda ({insumos.find((item) => item.id === line.insumo_id)?.unidad_base || "selecciona insumo"})
+                      Cantidad por tanda
                     </label>
-                    <Input
-                      id={`receta-cantidad-${idx}`}
-                      type="number"
-                      min="0.001"
-                      step="0.001"
-                      placeholder="Por tanda"
-                      value={line.cantidad_por_unidad}
-                      onChange={(event) => {
-                        const next = [...lineas];
-                        next[idx] = { ...line, cantidad_por_unidad: event.target.value };
-                        setLineas(next);
-                      }}
-                    />
+                    <div className="relative">
+                      <Input
+                        id={`receta-cantidad-${idx}`}
+                        type="number"
+                        min="0.001"
+                        step="0.001"
+                        placeholder="0.001"
+                        className="pr-20"
+                        value={line.cantidad_por_unidad}
+                        onChange={(event) => {
+                          const next = [...lineas];
+                          next[idx] = { ...line, cantidad_por_unidad: event.target.value };
+                          setLineas(next);
+                        }}
+                      />
+                      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-stone-600">
+                        {insumos.find((item) => item.id === line.insumo_id)?.unidad_base
+                          ? `en ${insumos.find((item) => item.id === line.insumo_id)?.unidad_base}`
+                          : line.insumo_id
+                            ? "SIN UNIDAD"
+                            : "unidad"}
+                      </span>
+                    </div>
+                    {line.insumo_id && !insumos.find((item) => item.id === line.insumo_id)?.unidad_base?.trim() && (
+                      <p className="mt-1 text-xs font-medium text-red-600">
+                        Falta definir unidad base en Materia prima
+                      </p>
+                    )}
                   </div>
                   <Button
                     type="button"

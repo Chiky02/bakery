@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Categoria, Producto } from "@/types";
 import { formatCOP } from "@/lib/format";
@@ -11,7 +11,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { CatalogImporter } from "@/components/app/catalog-importer";
-import { EyeOff, Eye, Pencil, Trash2, Cake } from "lucide-react";
+import { EyeOff, Eye, Pencil, Trash2, Cake, Camera, X } from "lucide-react";
 import { normalizeUnidad, resolveUnidades } from "@/lib/unidades-medida";
 
 const PAGE_SIZE = 20;
@@ -90,6 +90,11 @@ export default function ProductosPage() {
   const [editingCat, setEditingCat] = useState<Categoria | null>(null);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerError, setScannerError] = useState("");
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const scannerStreamRef = useRef<MediaStream | null>(null);
+  const scannerFrameRef = useRef<number | null>(null);
 
   async function load() {
     if (!panaderiaId) return;
@@ -124,9 +129,134 @@ export default function ProductosPage() {
     setPage(1);
   }, [search, categoriaFiltro, disponibleFiltro, encargableFiltro, stockFiltro]);
 
+  useEffect(() => {
+    return () => {
+      scannerStreamRef.current?.getTracks().forEach((track) => track.stop());
+      if (scannerFrameRef.current != null) cancelAnimationFrame(scannerFrameRef.current);
+    };
+  }, []);
+
   function clearFeedback() {
     setMsg("");
     setError("");
+  }
+
+  function stopScanner() {
+    if (scannerFrameRef.current != null) {
+      cancelAnimationFrame(scannerFrameRef.current);
+      scannerFrameRef.current = null;
+    }
+    scannerStreamRef.current?.getTracks().forEach((track) => track.stop());
+    scannerStreamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+  }
+
+  function closeScanner() {
+    stopScanner();
+    setScannerOpen(false);
+  }
+
+  function aplicarCodigoEscaneado(raw: string) {
+    const codigo = raw.replace(/[^0-9]/g, "");
+    if (codigo.length === 13) {
+      setForm((current) => ({ ...current, codigo_barras: codigo }));
+      setMsg("EAN 13 escaneado correctamente");
+    } else if (codigo.length === 14) {
+      setForm((current) => ({ ...current, codigo_barras_ean14: codigo }));
+      setMsg("EAN 14 escaneado correctamente");
+    } else {
+      setScannerError(`Código detectado con ${codigo.length} dígitos. Solo se aceptan EAN 13 o EAN 14.`);
+      return;
+    }
+    closeScanner();
+  }
+
+  async function startScanner() {
+    setScannerError("");
+    if (!("mediaDevices" in navigator) || !("BarcodeDetector" in window)) {
+      setScannerError("Este navegador no permite escaneo directo. Puedes usar la cámara para tomar una foto o escribir el código manualmente.");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
+      });
+      scannerStreamRef.current = stream;
+      if (!videoRef.current) return;
+      videoRef.current.srcObject = stream;
+      await videoRef.current.play();
+
+      type BrowserBarcodeDetector = new (options?: { formats?: string[] }) => {
+        detect(source: HTMLVideoElement): Promise<Array<{ rawValue: string }>>;
+      };
+      const Detector = (window as unknown as { BarcodeDetector: BrowserBarcodeDetector }).BarcodeDetector;
+      const detector = new Detector();
+
+      const scan = async () => {
+        if (!videoRef.current || !scannerStreamRef.current) return;
+        try {
+          const codes = await detector.detect(videoRef.current);
+          const code = codes.find((item) => {
+            const digits = item.rawValue.replace(/[^0-9]/g, "");
+            return digits.length === 13 || digits.length === 14;
+          });
+          if (code) {
+            aplicarCodigoEscaneado(code.rawValue);
+            return;
+          }
+        } catch {
+          // El siguiente frame vuelve a intentar la detección.
+        }
+        scannerFrameRef.current = requestAnimationFrame(() => void scan());
+      };
+      await scan();
+    } catch (cause) {
+      stopScanner();
+      setScannerError(cause instanceof Error
+        ? `No se pudo abrir la cámara: ${cause.message}`
+        : "No se pudo abrir la cámara.");
+    }
+  }
+
+  function openScanner() {
+    setScannerError("");
+    setScannerOpen(true);
+  }
+
+  useEffect(() => {
+    if (scannerOpen) void startScanner();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scannerOpen]);
+
+  async function scanPhoto(file: File) {
+    setScannerError("");
+    if (!("BarcodeDetector" in window)) {
+      setScannerError("Este navegador no admite lectura de fotos. Escribe el código manualmente.");
+      return;
+    }
+    try {
+      type BrowserBarcodeDetector = new (options?: { formats?: string[] }) => {
+        detect(source: ImageBitmap): Promise<Array<{ rawValue: string }>>;
+      };
+      const Detector = (window as unknown as { BarcodeDetector: BrowserBarcodeDetector }).BarcodeDetector;
+      const detector = new Detector();
+      const bitmap = await createImageBitmap(file);
+      const codes = await detector.detect(bitmap);
+      bitmap.close();
+      const code = codes.find((item) => {
+        const digits = item.rawValue.replace(/[^0-9]/g, "");
+        return digits.length === 13 || digits.length === 14;
+      });
+      if (!code) {
+        setScannerError("No se encontró un código EAN 13 o EAN 14 en la foto.");
+        return;
+      }
+      aplicarCodigoEscaneado(code.rawValue);
+    } catch (cause) {
+      setScannerError(cause instanceof Error ? cause.message : "No se pudo leer la foto.");
+    }
   }
 
   function goCrear(reset = true) {
@@ -145,6 +275,14 @@ export default function ProductosPage() {
     if (!panaderiaId || !form.nombre.trim() || !form.categoria_id) return;
     if (form.producible && (!form.unidad_base || Number(form.rendimiento_por_unidad) <= 0)) {
       setError("Para productos producidos debes indicar unidad base y rendimiento por tanda.");
+      return;
+    }
+    if (form.codigo_barras && !/^\d{13}$/.test(form.codigo_barras)) {
+      setError("El código EAN 13 debe tener exactamente 13 dígitos.");
+      return;
+    }
+    if (form.codigo_barras_ean14 && !/^\d{14}$/.test(form.codigo_barras_ean14)) {
+      setError("El código EAN 14 debe tener exactamente 14 dígitos.");
       return;
     }
     setError("");
@@ -568,18 +706,30 @@ export default function ProductosPage() {
               <div>
                 <label className="mb-1 block text-xs font-medium text-stone-500">EAN 13</label>
                 <Input
+                  inputMode="numeric"
+                  pattern="[0-9]{13}"
+                  maxLength={13}
                   placeholder="Código EAN 13"
                   value={form.codigo_barras}
-                  onChange={(e) => setForm({ ...form, codigo_barras: e.target.value })}
+                  onChange={(e) => setForm({ ...form, codigo_barras: e.target.value.replace(/[^0-9]/g, "") })}
                 />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-stone-500">EAN 14</label>
                 <Input
+                  inputMode="numeric"
+                  pattern="[0-9]{14}"
+                  maxLength={14}
                   placeholder="Código EAN 14"
                   value={form.codigo_barras_ean14}
-                  onChange={(e) => setForm({ ...form, codigo_barras_ean14: e.target.value })}
+                  onChange={(e) => setForm({ ...form, codigo_barras_ean14: e.target.value.replace(/[^0-9]/g, "") })}
                 />
+              </div>
+              <div className="sm:col-span-2">
+                <Button type="button" size="sm" variant="secondary" className="gap-2" onClick={openScanner}>
+                  <Camera className="h-4 w-4" />
+                  Escanear EAN 13 / EAN 14
+                </Button>
               </div>
             </div>
             <select
@@ -768,6 +918,47 @@ export default function ProductosPage() {
             </div>
           </form>
         </Card>
+      )}
+
+      {scannerOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Escanear código EAN">
+          <div className="w-full max-w-md rounded-lg bg-white p-4 shadow-xl">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-semibold text-stone-900">Escanear código de barras</h2>
+                <p className="text-xs text-stone-500">Acerca el EAN 13 o EAN 14 al centro.</p>
+              </div>
+              <Button type="button" size="sm" variant="ghost" onClick={closeScanner} aria-label="Cerrar escáner">
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+            <video
+              ref={videoRef}
+              className="aspect-[4/3] w-full rounded-md bg-stone-950 object-cover"
+              muted
+              playsInline
+            />
+            {scannerError && <p className="mt-3 text-sm text-red-600">{scannerError}</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-stone-300 px-3 py-2 text-sm font-medium hover:bg-stone-50">
+                <Camera className="h-4 w-4" />
+                Tomar foto
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void scanPhoto(file);
+                    event.target.value = "";
+                  }}
+                />
+              </label>
+              <Button type="button" variant="ghost" onClick={closeScanner}>Cancelar</Button>
+            </div>
+          </div>
+        </div>
       )}
 
       {tab === "listado" && canList && (
