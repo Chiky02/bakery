@@ -179,7 +179,10 @@ export function ProduccionClient() {
         id: p.id,
         label: p.nombre,
         hint: [
-          p.stock != null ? `stock ${p.stock}` : "",
+          p.stock != null ? `stock ${p.stock} ${p.unidad_base ?? "unidades"}` : "",
+          p.rendimiento_por_unidad
+            ? `${p.rendimiento_por_unidad} ${p.unidad_base ?? "unidades"} por tanda`
+            : "",
           p.receta_count ? `${p.receta_count} insumo${p.receta_count === 1 ? "" : "s"}` : "sin receta",
         ]
           .filter(Boolean)
@@ -467,8 +470,8 @@ export function ProduccionClient() {
             <form onSubmit={registrar} className="space-y-3">
               {lineasTanda.map((line, idx) => (
                 <div key={line.key} className="space-y-2">
-                  <div className="grid gap-2 sm:grid-cols-[1fr_8rem_auto]">
-                    <div>
+                  <div className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_9rem_13rem_auto]">
+                    <div className="min-w-0">
                       {idx === 0 && <label className="mb-1 block text-sm font-medium">Producto</label>}
                       <ProductSearchSelect
                         options={opcionesProducto}
@@ -491,17 +494,25 @@ export function ProduccionClient() {
                       />
                     </div>
                     <div>
-                      {idx === 0 && <label className="mb-1 block text-sm font-medium">Número de tandas</label>}
-                      <Input
-                        type="number"
-                        min="0.001"
-                        step="0.001"
-                        placeholder="Ej. 2 tandas"
-                        value={line.cantidad}
-                        onChange={(e) => actualizarNumeroTandas(idx, e.target.value)}
-                      />
-                      <label className="mt-2 block text-xs font-medium text-stone-500">
-                        Cantidad real producida
+                      {idx === 0 && <label className="mb-1 block text-sm font-medium">Tandas</label>}
+                      <div className="flex min-w-0">
+                        <Input
+                          type="number"
+                          min="0.001"
+                          step="0.001"
+                          placeholder="2"
+                          className="min-w-0 rounded-r-none"
+                          value={line.cantidad}
+                          onChange={(e) => actualizarNumeroTandas(idx, e.target.value)}
+                        />
+                        <span className="flex shrink-0 items-center rounded-r-lg border border-l-0 border-stone-300 bg-stone-50 px-3 text-xs font-medium text-stone-600">
+                          tandas
+                        </span>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-sm font-medium text-stone-500">
+                        Cantidad real
                         {(() => {
                           const producto = productos.find((item) => item.id === line.producto_id);
                           const teórica = Number(producto?.rendimiento_por_unidad ?? 0) * (Number(line.cantidad) || 0);
@@ -512,20 +523,26 @@ export function ProduccionClient() {
                           return ` · teórico ${teórica} · diferencia ${diferencia >= 0 ? "+" : ""}${diferencia} · variación ${merma.toFixed(2)}%`;
                         })()}
                       </label>
-                      <Input
-                        type="number"
-                        min="0.001"
-                        step="0.001"
-                        placeholder="Ej. 185 unidades"
-                        value={line.cantidad_real}
-                        onChange={(e) => {
-                          const next = [...lineasTanda];
-                          next[idx] = { ...line, cantidad_real: e.target.value };
-                          setLineasTanda(next);
-                        }}
-                      />
+                      <div className="flex min-w-0">
+                        <Input
+                          type="number"
+                          min="0.001"
+                          step="0.001"
+                          placeholder="Ej. 185"
+                          className="min-w-0 rounded-r-none"
+                          value={line.cantidad_real}
+                          onChange={(e) => {
+                            const next = [...lineasTanda];
+                            next[idx] = { ...line, cantidad_real: e.target.value };
+                            setLineasTanda(next);
+                          }}
+                        />
+                        <span className="flex max-w-24 shrink-0 items-center truncate rounded-r-lg border border-l-0 border-stone-300 bg-stone-50 px-3 text-xs font-medium text-stone-600">
+                          {productos.find((item) => item.id === line.producto_id)?.unidad_base ?? "unidades"}
+                        </span>
+                      </div>
                     </div>
-                    <div className={idx === 0 ? "sm:pt-6" : ""}>
+                    <div className={idx === 0 ? "md:pt-6" : ""}>
                       <Button
                         type="button"
                         variant="ghost"
@@ -546,26 +563,36 @@ export function ProduccionClient() {
                           return <p className="text-xs text-stone-500">No hay receta configurada.</p>;
                         }
                         return receta.map((item) => (
-                          <div key={item.insumo_id} className="grid gap-2 sm:grid-cols-[1fr_10rem]">
-                            <p className="text-sm">{item.insumo_nombre}</p>
-                            <Input
-                              type="number"
-                              min="0"
-                              step="0.001"
-                              placeholder={`${item.unidad_base} usados`}
-                              value={line.consumo_real[item.insumo_id] ?? ""}
-                              onChange={(event) => {
-                                const next = [...lineasTanda];
-                                next[idx] = {
-                                  ...line,
-                                  consumo_real: {
-                                    ...line.consumo_real,
-                                    [item.insumo_id]: event.target.value,
-                                  },
-                                };
-                                setLineasTanda(next);
-                              }}
-                            />
+                          <div key={item.insumo_id} className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                            <p className="min-w-0 text-sm">
+                              <span className="font-medium">{item.insumo_nombre}</span>
+                              <span className="ml-2 text-xs text-stone-500">por tanda</span>
+                            </p>
+                            <div className="flex min-w-0">
+                              <Input
+                                type="number"
+                                min="0"
+                                step="0.001"
+                                placeholder="Opcional"
+                                className="min-w-0 rounded-r-none"
+                                aria-label={`Consumo real de ${item.insumo_nombre}`}
+                                value={line.consumo_real[item.insumo_id] ?? ""}
+                                onChange={(event) => {
+                                  const next = [...lineasTanda];
+                                  next[idx] = {
+                                    ...line,
+                                    consumo_real: {
+                                      ...line.consumo_real,
+                                      [item.insumo_id]: event.target.value,
+                                    },
+                                  };
+                                  setLineasTanda(next);
+                                }}
+                              />
+                              <span className="flex max-w-24 shrink-0 items-center truncate rounded-r-lg border border-l-0 border-stone-300 bg-stone-50 px-3 text-xs font-medium text-stone-600">
+                                {item.unidad_base || "sin unidad"}
+                              </span>
+                            </div>
                           </div>
                         ));
                       })()}
@@ -825,7 +852,7 @@ export function ProduccionClient() {
           ) : (
             <form onSubmit={guardarReceta} className="space-y-3">
               {lineas.map((line, idx) => (
-                <div key={`${idx}-${line.insumo_id}`} className="grid gap-2 sm:grid-cols-[1fr_8rem_auto]">
+                <div key={`${idx}-${line.insumo_id}`} className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_15rem_auto]">
                   <ProductSearchSelect
                     options={opcionesInsumo}
                     value={line.insumo_id}
@@ -842,14 +869,14 @@ export function ProduccionClient() {
                     <label className="block text-xs text-stone-500" htmlFor={`receta-cantidad-${idx}`}>
                       Cantidad por tanda
                     </label>
-                    <div className="relative">
+                    <div className="flex min-w-0">
                       <Input
                         id={`receta-cantidad-${idx}`}
                         type="number"
                         min="0.001"
                         step="0.001"
                         placeholder="0.001"
-                        className="pr-20"
+                        className="min-w-0 rounded-r-none"
                         value={line.cantidad_por_unidad}
                         onChange={(event) => {
                           const next = [...lineas];
@@ -857,12 +884,8 @@ export function ProduccionClient() {
                           setLineas(next);
                         }}
                       />
-                      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-stone-600">
-                        {insumos.find((item) => item.id === line.insumo_id)?.unidad_base
-                          ? `en ${insumos.find((item) => item.id === line.insumo_id)?.unidad_base}`
-                          : line.insumo_id
-                            ? "SIN UNIDAD"
-                            : "unidad"}
+                      <span className="flex max-w-24 shrink-0 items-center truncate rounded-r-lg border border-l-0 border-stone-300 bg-stone-50 px-3 text-xs font-semibold text-stone-600">
+                        {insumos.find((item) => item.id === line.insumo_id)?.unidad_base || "sin unidad"}
                       </span>
                     </div>
                     {line.insumo_id && !insumos.find((item) => item.id === line.insumo_id)?.unidad_base?.trim() && (
