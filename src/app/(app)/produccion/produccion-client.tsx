@@ -35,6 +35,7 @@ type Registro = {
   notas?: string | null;
   created_at: string;
   anulado?: boolean;
+  costo_total?: number | null;
   anulado_at?: string | null;
   nota_anulacion?: string | null;
   productos?: { nombre?: string } | null;
@@ -314,9 +315,8 @@ export function ProduccionClient() {
 
   async function anularProduccion(registro: Registro) {
     if (!canCreate || registro.anulado) return;
-    const respuesta = window.prompt("Motivo de la anulación (opcional):");
-    if (respuesta === null) return;
-    const nota = respuesta.trim() || null;
+    if (!window.confirm("¿Anular esta producción y revertir el stock consumido?")) return;
+    const nota = null;
     setError("");
     setMsg("");
     const res = await fetch(`/api/produccion/${registro.id}/anular`, {
@@ -640,8 +640,11 @@ export function ProduccionClient() {
                         timeZone: "America/Bogota",
                       })}
                       {r.notas ? ` · ${r.notas}` : ""}
-                      {costosProduccion[r.id] != null
-                        ? ` · Costo insumos $${costosProduccion[r.id].toFixed(2)}`
+                      {(r.costo_total != null || costosProduccion[r.id] != null)
+                        ? ` · Costo insumos $${Number(r.costo_total ?? costosProduccion[r.id]).toFixed(2)}`
+                        : ""}
+                      {(r.cantidad_real ?? r.cantidad) > 0 && (r.costo_total != null || costosProduccion[r.id] != null)
+                        ? ` · Costo unitario $${(Number(r.costo_total ?? costosProduccion[r.id]) / Number(r.cantidad_real ?? r.cantidad)).toFixed(2)}`
                         : ""}
                     </p>
                   </div>

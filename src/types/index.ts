@@ -138,6 +138,7 @@ export type Producto = {
   stock?: number;
   stock_minimo?: number;
   control_stock?: boolean;
+  costo_unitario_produccion?: number | null;
   /** Se elabora en el local (pan, galletas). El stock sube al registrar producción. */
   producible?: boolean;
   /** El pedido de este producto entra a cocina (platos). Gaseosas y pan ya listo no. */
@@ -316,6 +317,7 @@ export type RecepcionItem = {
   descripcion: string;
   cantidad_pedida: number;
   cantidad_recibida: number;
+  cantidad_ingresada?: number;
   cantidad_base?: number;
   unidad: string;
   costo_unitario: number;
@@ -336,6 +338,11 @@ export type Recepcion = {
   fecha_recepcion: string | null;
   notas: string | null;
   total_estimado: number;
+  numero_factura?: string | null;
+  fecha_factura?: string | null;
+  descuento?: number;
+  impuestos?: number;
+  costo_envio?: number;
   created_at: string;
   proveedores?: Proveedor;
   recepcion_items?: RecepcionItem[];

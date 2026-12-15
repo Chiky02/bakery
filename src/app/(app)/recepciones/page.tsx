@@ -84,6 +84,12 @@ export default function RecepcionesPage() {
   const [provForm, setProvForm] = useState<ProvForm>(emptyProv());
   const [viewProv, setViewProv] = useState<Proveedor | null>(null);
   const [selected, setSelected] = useState<Recepcion | null>(null);
+  const [entregas, setEntregas] = useState<Record<string, string>>({});
+  const [numeroFactura, setNumeroFactura] = useState("");
+  const [fechaFactura, setFechaFactura] = useState("");
+  const [descuento, setDescuento] = useState("");
+  const [impuestos, setImpuestos] = useState("");
+  const [costoEnvio, setCostoEnvio] = useState("");
   const [msg, setMsg] = useState("");
 
   async function loadAll(pid: string) {
@@ -126,6 +132,28 @@ export default function RecepcionesPage() {
       ),
     [items],
   );
+
+  const totalFinal = useMemo(
+    () =>
+      Math.max(
+        0,
+        totalEstimado - (Number(descuento) || 0) + (Number(impuestos) || 0) + (Number(costoEnvio) || 0),
+      ),
+    [totalEstimado, descuento, impuestos, costoEnvio],
+  );
+
+  function cantidadPendiente(item: { cantidad_pedida: number; cantidad_ingresada?: number }) {
+    return Math.max(0, Number(item.cantidad_pedida) - Number(item.cantidad_ingresada ?? 0));
+  }
+
+  function abrirDetalle(rec: Recepcion) {
+    const inicial: Record<string, string> = {};
+    for (const item of rec.recepcion_items ?? []) {
+      inicial[item.id] = String(cantidadPendiente(item));
+    }
+    setEntregas(inicial);
+    setSelected(rec);
+  }
 
   async function saveProveedor(e: React.FormEvent) {
     e.preventDefault();
@@ -244,7 +272,12 @@ export default function RecepcionesPage() {
         estado: "pendiente",
         fecha_pedido: new Date().toISOString().slice(0, 10),
         notas: notas || null,
-        total_estimado: totalEstimado,
+        total_estimado: totalFinal,
+        numero_factura: numeroFactura.trim() || null,
+        fecha_factura: fechaFactura || null,
+        descuento: Number(descuento) || 0,
+        impuestos: Number(impuestos) || 0,
+        costo_envio: Number(costoEnvio) || 0,
         creado_por: userId,
       })
       .select()
@@ -274,17 +307,28 @@ export default function RecepcionesPage() {
     setItems([emptyItem()]);
     setNotas("");
     setProveedorId("");
+    setNumeroFactura("");
+    setFechaFactura("");
+    setDescuento("");
+    setImpuestos("");
+    setCostoEnvio("");
     setTab("lista");
     setMsg("Orden de recepción creada");
     await loadAll(panaderiaId);
   }
 
-  async function marcarRecibida(rec: Recepcion) {
+  async function confirmarRecepcion(rec: Recepcion) {
     if (!panaderiaId || !userId) return;
-    const cantidades = (rec.recepcion_items ?? []).map((item) => ({
+    const items = rec.recepcion_items ?? [];
+    const cantidades = items.map((item) => ({
       item_id: item.id,
-      cantidad: Number(item.cantidad_recibida ?? item.cantidad_pedida) || 0,
+      cantidad:
+        Number(item.cantidad_ingresada ?? 0) + (Number(entregas[item.id]) || 0),
     }));
+    if (items.every((item) => (Number(entregas[item.id]) || 0) <= 0)) {
+      setMsg("Indica al menos una cantidad a recibir");
+      return;
+    }
     const res = await fetch(`/api/recepciones/${rec.id}/recibir`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -292,11 +336,24 @@ export default function RecepcionesPage() {
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
-      setMsg(body.error ?? "No se pudo marcar como recibida");
+      setMsg(body.error ?? "No se pudo registrar la recepción");
       return;
     }
     setSelected(null);
-    setMsg("Recepción marcada como recibida · stock actualizado");
+    setMsg("Entrega registrada · stock actualizado");
+    await loadAll(panaderiaId);
+  }
+
+  async function anularRecepcion(rec: Recepcion) {
+    if (!panaderiaId || !confirm(`¿Anular la recepción ${rec.numero ?? ""}? Se revertirá el stock ingresado.`)) return;
+    const supabase = createClient();
+    const { error } = await supabase.rpc("anular_recepcion", { p_recepcion: rec.id });
+    if (error) {
+      setMsg(error.message);
+      return;
+    }
+    setSelected(null);
+    setMsg("Recepción anulada");
     await loadAll(panaderiaId);
   }
 
@@ -382,16 +439,16 @@ export default function RecepcionesPage() {
                     variant="secondary"
                     title="Ver"
                     aria-label="Ver"
-                    onClick={() => setSelected(r)}
+                    onClick={() => abrirDetalle(r)}
                   >
                     <Eye className="h-4 w-4" />
                   </Button>
                   {r.estado !== "recibida" && r.estado !== "cancelada" && (
                     <Button
                       size="sm"
-                      title="Marcar recibida"
-                      aria-label="Marcar recibida"
-                      onClick={() => marcarRecibida(r)}
+                      title="Registrar entrega"
+                      aria-label="Registrar entrega"
+                      onClick={() => abrirDetalle(r)}
                     >
                       <Check className="h-4 w-4" />
                     </Button>
@@ -441,6 +498,51 @@ export default function RecepcionesPage() {
                   </option>
                 ))}
               </select>
+            </div>
+            <div className="grid gap-3 md:grid-cols-5">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-500">N.º factura</label>
+                <Input
+                  placeholder="Opcional"
+                  value={numeroFactura}
+                  onChange={(e) => setNumeroFactura(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-500">Fecha factura</label>
+                <Input
+                  type="date"
+                  value={fechaFactura}
+                  onChange={(e) => setFechaFactura(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-500">Descuento</label>
+                <Input
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={descuento}
+                  onChange={(e) => setDescuento(e.target.value.replace(/[^\d.,]/g, "").replace(",", "."))}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-500">Impuestos</label>
+                <Input
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={impuestos}
+                  onChange={(e) => setImpuestos(e.target.value.replace(/[^\d.,]/g, "").replace(",", "."))}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-500">Costo de envío</label>
+                <Input
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={costoEnvio}
+                  onChange={(e) => setCostoEnvio(e.target.value.replace(/[^\d.,]/g, "").replace(",", "."))}
+                />
+              </div>
             </div>
             <OcrScanPanel
               products={productos}
@@ -595,7 +697,9 @@ export default function RecepcionesPage() {
                 <Plus className="h-4 w-4" /> Ítem
               </Button>
             </div>
-            <p className="text-sm font-medium">Total estimado: {formatCOP(totalEstimado)}</p>
+            <p className="text-sm font-medium">
+              Subtotal: {formatCOP(totalEstimado)} · Total: {formatCOP(totalFinal)}
+            </p>
             <div>
               <label htmlFor="rec-notas" className="text-sm font-medium">
                 Notas
@@ -811,44 +915,61 @@ export default function RecepcionesPage() {
               Cerrar
             </Button>
           </div>
+          {(selected.numero_factura || selected.fecha_factura) && (
+            <p className="text-sm text-stone-500">
+              Factura {selected.numero_factura ?? "—"}
+              {selected.fecha_factura ? ` · ${selected.fecha_factura}` : ""}
+              {" · "}Descuento {formatCOP(selected.descuento ?? 0)} · Impuestos{" "}
+              {formatCOP(selected.impuestos ?? 0)} · Envío {formatCOP(selected.costo_envio ?? 0)}
+            </p>
+          )}
+          <p className="text-sm text-stone-500">Total {formatCOP(selected.total_estimado)}</p>
           <ul className="divide-y ">
-            {(selected.recepcion_items ?? []).map((i) => (
-              <li key={i.id} className="flex flex-wrap justify-between gap-3 py-2 text-sm">
-                <span className="font-medium">{i.descripcion}</span>
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <label className="text-xs text-stone-500">
-                    Recibido
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.001"
-                      className="ml-2 inline-flex w-24"
-                      value={i.cantidad_recibida ?? 0}
-                      onChange={(event) => {
-                        const cantidad = Math.max(0, Number(event.target.value) || 0);
-                        setSelected((current) => {
-                          if (!current) return current;
-                          return {
-                            ...current,
-                            recepcion_items: (current.recepcion_items ?? []).map((item) =>
-                              item.id === i.id ? { ...item, cantidad_recibida: cantidad } : item,
-                            ),
-                          };
-                        });
-                      }}
-                    />
-                  </label>
-                  <span>
-                    Pedido {i.cantidad_pedida} {i.unidad} · Falta{" "}
-                    {Math.max(0, Number(i.cantidad_pedida) - Number(i.cantidad_recibida ?? 0))} · Costo{" "}
-                    {formatCOP(i.costo_unitario)}
-                    {i.lote ? ` · Lote ${i.lote}` : ""}
-                    {i.fecha_vencimiento ? ` · Vence ${i.fecha_vencimiento}` : ""}
-                  </span>
-                </div>
-              </li>
-            ))}
+            {(selected.recepcion_items ?? []).map((i) => {
+              const ingresada = Number(i.cantidad_ingresada ?? 0);
+              const pendiente = cantidadPendiente(i);
+              return (
+                <li key={i.id} className="flex flex-wrap justify-between gap-3 py-2 text-sm">
+                  <span className="font-medium">{i.descripcion}</span>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {selected.estado !== "recibida" && selected.estado !== "cancelada" && (
+                      <label className="text-xs text-stone-500">
+                        Recibir ahora
+                        <Input
+                          type="text"
+                          inputMode="decimal"
+                          className="ml-2 inline-flex w-24"
+                          value={entregas[i.id] ?? String(pendiente)}
+                          onChange={(event) => {
+                            const raw = event.target.value.replace(/[^\d.,]/g, "").replace(",", ".");
+                            setEntregas((current) => ({ ...current, [i.id]: raw }));
+                          }}
+                        />
+                      </label>
+                    )}
+                    <span>
+                      Pedido {i.cantidad_pedida} {i.unidad} · Ingresado {ingresada} · Pendiente {pendiente} ·
+                      Costo {formatCOP(i.costo_unitario)}
+                      {i.lote ? ` · Lote ${i.lote}` : ""}
+                      {i.fecha_vencimiento ? ` · Vence ${i.fecha_vencimiento}` : ""}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
+          {selected.estado !== "recibida" && selected.estado !== "cancelada" && (
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => confirmarRecepcion(selected)} className="gap-1">
+                <Check className="h-4 w-4" /> Registrar entrega
+              </Button>
+              {canCreate && (
+                <Button variant="danger" onClick={() => anularRecepcion(selected)} className="gap-1">
+                  <Trash2 className="h-4 w-4" /> Anular recepción
+                </Button>
+              )}
+            </div>
+          )}
         </Card>
       )}
     </div>

@@ -11,7 +11,8 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { CatalogImporter } from "@/components/app/catalog-importer";
-import { ArrowLeft, Pencil, Settings2, Trash2, Plus } from "lucide-react";
+import { BarcodeScannerDialog } from "@/components/app/barcode-scanner-dialog";
+import { ArrowLeft, Camera, Pencil, Settings2, Trash2, Plus } from "lucide-react";
 import { formatCOP } from "@/lib/format";
 import Link from "next/link";
 
@@ -47,6 +48,9 @@ export default function InsumosPage() {
   const [msg, setMsg] = useState("");
   const [tab, setTab] = useState<"listado" | "crear">(canList ? "listado" : "crear");
   const [page, setPage] = useState(1);
+  const [escaneo, setEscaneo] = useState<13 | 14 | null>(null);
+  const [busqueda, setBusqueda] = useState("");
+  const [categoriaFiltro, setCategoriaFiltro] = useState("");
 
   const load = useCallback(async () => {
     if (!panaderiaId) return;
@@ -64,13 +68,22 @@ export default function InsumosPage() {
     setItems((prods as Producto[]) ?? []);
   }, [panaderiaId]);
 
-  const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const termino = busqueda.trim().toLowerCase();
+  const filtrados = items.filter(
+    (i) =>
+      (!categoriaFiltro || i.categoria_id === categoriaFiltro) &&
+      (!termino ||
+        [i.nombre, i.codigo_barras, i.codigo_barras_ean14, i.categorias?.nombre].some((v) =>
+          v?.toLowerCase().includes(termino),
+        )),
+  );
+  const totalPages = Math.max(1, Math.ceil(filtrados.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
-  const pageItems = items.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageItems = filtrados.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   useEffect(() => {
     setPage(1);
-  }, [items.length]);
+  }, [busqueda, categoriaFiltro, items.length]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -394,6 +407,19 @@ export default function InsumosPage() {
         </Card>
       )}
 
+      {escaneo && (
+        <BarcodeScannerDialog
+          formato={escaneo}
+          onCerrar={() => setEscaneo(null)}
+          onDetectado={(codigo) => {
+            if (escaneo === 13) setBarras(codigo);
+            else setEan14(codigo);
+            setMsg(`EAN ${escaneo} escaneado correctamente`);
+            setEscaneo(null);
+          }}
+        />
+      )}
+
       {tab === "crear" && canCreate && (
         <Card className="w-full space-y-3">
           <CardTitle>{editId ? "Editar insumo" : "Nuevo insumo"}</CardTitle>
@@ -404,16 +430,26 @@ export default function InsumosPage() {
               onChange={(e) => setNombre(e.target.value)}
               required
             />
-            <Input
-              placeholder="Código de barras EAN 13"
-              value={barras}
-              onChange={(e) => setBarras(e.target.value)}
-            />
-            <Input
-              placeholder="Código de barras EAN 14"
-              value={ean14}
-              onChange={(e) => setEan14(e.target.value)}
-            />
+            <div className="flex gap-2">
+              <Input
+                placeholder="Código de barras EAN 13"
+                value={barras}
+                onChange={(e) => setBarras(e.target.value)}
+              />
+              <Button type="button" variant="secondary" aria-label="Escanear EAN 13" title="Escanear EAN 13" onClick={() => setEscaneo(13)}>
+                <Camera className="h-4 w-4" />
+              </Button>
+            </div>
+            <div className="flex gap-2">
+              <Input
+                placeholder="Código de barras EAN 14"
+                value={ean14}
+                onChange={(e) => setEan14(e.target.value)}
+              />
+              <Button type="button" variant="secondary" aria-label="Escanear EAN 14" title="Escanear EAN 14" onClick={() => setEscaneo(14)}>
+                <Camera className="h-4 w-4" />
+              </Button>
+            </div>
             <Input
               type="number"
               min="0"
@@ -524,8 +560,29 @@ export default function InsumosPage() {
 
       {tab === "listado" && canList && (
         <Card>
-          <CardTitle>Inventario de insumos ({items.length})</CardTitle>
+          <CardTitle>Inventario de insumos ({filtrados.length} de {items.length})</CardTitle>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <Input
+              placeholder="Buscar nombre, EAN13 o EAN14…"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+            />
+            <select
+              className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm"
+              value={categoriaFiltro}
+              onChange={(e) => setCategoriaFiltro(e.target.value)}
+              aria-label="Filtrar por categoría"
+            >
+              <option value="">Todas las categorías</option>
+              {categorias.map((c) => (
+                <option key={c.id} value={c.id}>{c.nombre}</option>
+              ))}
+            </select>
+          </div>
           {msg && tab === "listado" && <p className="mt-2 text-sm text-stone-500">{msg}</p>}
+          {filtrados.length === 0 && (
+            <p className="mt-4 text-sm text-stone-500">Ningún insumo coincide con el filtro.</p>
+          )}
           <ul className="mt-3 divide-y">
             {pageItems.map((i) => (
               <li
