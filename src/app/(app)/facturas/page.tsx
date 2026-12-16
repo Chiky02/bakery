@@ -70,8 +70,8 @@ export default async function FacturasPage({
       </div>
 
       <Card>
-        <form className="flex flex-wrap items-end gap-3" method="get">
-          <div>
+        <form className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[auto_auto_auto_minmax(12rem,1fr)_auto] xl:items-end" method="get">
+          <div className="min-w-0">
             <label htmlFor="fac-desde" className="text-xs font-medium">
               Desde
             </label>
@@ -80,10 +80,10 @@ export default async function FacturasPage({
               name="desde"
               type="date"
               defaultValue={desdeInput}
-              className="mt-1 block rounded-lg border border-stone-300 px-3 py-2 text-sm"
+              className="mt-1 block w-full min-w-0 rounded-lg border border-stone-300 px-3 py-2 text-base sm:text-sm"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label htmlFor="fac-hasta" className="text-xs font-medium">
               Hasta
             </label>
@@ -92,10 +92,10 @@ export default async function FacturasPage({
               name="hasta"
               type="date"
               defaultValue={hastaInput}
-              className="mt-1 block rounded-lg border border-stone-300 px-3 py-2 text-sm"
+              className="mt-1 block w-full min-w-0 rounded-lg border border-stone-300 px-3 py-2 text-base sm:text-sm"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label htmlFor="fac-origen" className="text-xs font-medium">
               Origen
             </label>
@@ -103,7 +103,7 @@ export default async function FacturasPage({
               id="fac-origen"
               name="origen"
               defaultValue={origen}
-              className="mt-1 block rounded-lg border border-stone-300 px-3 py-2 text-sm"
+              className="mt-1 block w-full min-w-0 rounded-lg border border-stone-300 px-3 py-2 text-base sm:text-sm"
             >
               <option value="">Todos</option>
               <option value="mostrador">Mostrador</option>
@@ -112,7 +112,7 @@ export default async function FacturasPage({
               <option value="manual">Manual</option>
             </select>
           </div>
-          <div className="min-w-[12rem] flex-1">
+          <div className="min-w-0 sm:col-span-2 xl:col-span-1">
             <label htmlFor="fac-q" className="text-xs font-medium">
               Buscar
             </label>
@@ -121,10 +121,10 @@ export default async function FacturasPage({
               name="q"
               defaultValue={q}
               placeholder="Número, cliente, NIT…"
-              className="mt-1 block w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+              className="mt-1 block w-full min-w-0 rounded-lg border border-stone-300 px-3 py-2 text-base sm:text-sm"
             />
           </div>
-          <Button type="submit">Filtrar</Button>
+          <Button type="submit" className="sm:col-span-2 xl:col-span-1">Filtrar</Button>
         </form>
       </Card>
 

@@ -428,7 +428,7 @@ export function ProduccionClient() {
         </p>
       </div>
 
-      <div className="flex gap-2 border-b border-stone-200 pb-px">
+      <div className="tabs-scroll">
         {tabs
           .filter((t) => t.show)
           .map((t) => (
@@ -470,7 +470,7 @@ export function ProduccionClient() {
             <form onSubmit={registrar} className="space-y-3">
               {lineasTanda.map((line, idx) => (
                 <div key={line.key} className="space-y-2">
-                  <div className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_9rem_13rem_auto]">
+                  <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_9rem_minmax(0,13rem)_auto]">
                     <div className="min-w-0">
                       {idx === 0 && <label className="mb-1 block text-sm font-medium">Producto</label>}
                       <ProductSearchSelect
@@ -542,7 +542,7 @@ export function ProduccionClient() {
                         </span>
                       </div>
                     </div>
-                    <div className={idx === 0 ? "md:pt-6" : ""}>
+                    <div className={idx === 0 ? "xl:pt-6" : ""}>
                       <Button
                         type="button"
                         variant="ghost"
@@ -852,7 +852,7 @@ export function ProduccionClient() {
           ) : (
             <form onSubmit={guardarReceta} className="space-y-3">
               {lineas.map((line, idx) => (
-                <div key={`${idx}-${line.insumo_id}`} className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_15rem_auto]">
+                <div key={`${idx}-${line.insumo_id}`} className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_15rem_auto]">
                   <ProductSearchSelect
                     options={opcionesInsumo}
                     value={line.insumo_id}

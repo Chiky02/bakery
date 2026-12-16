@@ -60,7 +60,7 @@ const emptyProduct = (categoriaId = ""): ProductForm => ({
 });
 
 const selectClass =
-  "rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm";
+  "w-full min-w-0 rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base sm:py-2 sm:text-sm";
 
 function formatQty(n: number) {
   return Number.isInteger(n)
@@ -450,7 +450,7 @@ export default function ProductosPage() {
         </div>
       </div>
 
-      <div className="flex gap-2 border-b border-stone-200 pb-px">
+      <div className="tabs-scroll">
         {tabs
           .filter((t) => t.show)
           .map((t) => (
@@ -880,7 +880,8 @@ export default function ProductosPage() {
               Productos ({filtered.length}
               {filtered.length !== productos.length ? ` de ${productos.length}` : ""})
             </CardTitle>
-            <div className="mt-4 overflow-x-auto">
+            <p className="mt-3 text-xs text-stone-400 md:hidden">Desliza para ver precio, stock y acciones.</p>
+            <div className="mt-2 overflow-x-auto md:mt-4">
               <table className="w-full min-w-[52rem] text-left text-sm">
                 <thead>
                   <tr className="border-b border-stone-200 text-xs uppercase tracking-wide text-stone-500">

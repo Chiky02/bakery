@@ -16,7 +16,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
   const brand = primaryBrandName(primary);
 
   return (
-    <div className="min-h-screen bg-[#f7f4ef] text-stone-900">
+    <div className="min-h-screen overflow-x-hidden bg-[#f7f4ef] text-stone-900">
       <SiteHeader brand={brand} />
       {children}
     </div>

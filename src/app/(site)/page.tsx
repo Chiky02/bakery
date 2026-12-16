@@ -53,7 +53,7 @@ export default async function PublicHomePage() {
             <p className="text-sm font-semibold uppercase tracking-[0.28em] text-orange-700">
               {brand}
             </p>
-            <h1 className="mt-3 text-4xl font-bold leading-[1.08] text-stone-900 md:text-5xl">
+            <h1 className="mt-3 text-3xl font-bold leading-[1.08] text-stone-900 sm:text-4xl md:text-5xl">
               Encarga tu torta en el local que elijas
             </h1>
             <p className="mt-4 max-w-md text-base text-stone-700 md:text-lg">

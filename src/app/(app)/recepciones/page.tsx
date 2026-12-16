@@ -499,7 +499,7 @@ export default function RecepcionesPage() {
                 ))}
               </select>
             </div>
-            <div className="grid gap-3 md:grid-cols-5">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
               <div>
                 <label className="mb-1 block text-xs font-medium text-stone-500">N.º factura</label>
                 <Input
@@ -554,9 +554,9 @@ export default function RecepcionesPage() {
               {items.map((item, idx) => (
                 <div
                   key={idx}
-                  className="grid gap-2 rounded-lg border border-stone-200 p-3 md:grid-cols-8"
+                  className="grid gap-2 rounded-lg border border-stone-200 p-3 sm:grid-cols-2 xl:grid-cols-8"
                 >
-                  <div className="md:col-span-2">
+                  <div className="sm:col-span-2">
                     <label className="mb-1 block text-xs font-medium text-stone-500">
                       Producto
                     </label>
@@ -592,7 +592,7 @@ export default function RecepcionesPage() {
                       }}
                     />
                   </div>
-                  <div className="md:col-span-2">
+                  <div className="sm:col-span-2">
                     <label className="mb-1 block text-xs font-medium text-stone-500">
                       Descripción
                     </label>

@@ -49,29 +49,36 @@ function CartItemsList({
       {items.map((item) => (
         <li
           key={item.producto.id}
-          className="flex items-center justify-between gap-2 rounded-lg bg-stone-50 p-2"
+          className="flex flex-col gap-2 rounded-lg bg-stone-50 p-2 sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">{item.producto.nombre}</p>
             <p className="text-xs text-stone-500">{formatCOP(item.producto.precio)} c/u</p>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center justify-end gap-1">
             <Button
               size="sm"
               variant="secondary"
+              className="min-w-10 px-0"
               onClick={() => onUpdateQty(item.producto.id, -1)}
             >
               −
             </Button>
-            <span className="w-6 text-center text-sm font-semibold">{item.cantidad}</span>
+            <span className="w-6 text-center text-sm font-semibold tabular-nums">{item.cantidad}</span>
             <Button
               size="sm"
               variant="secondary"
+              className="min-w-10 px-0"
               onClick={() => onUpdateQty(item.producto.id, 1)}
             >
               +
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => onRemove(item.producto.id)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="min-w-10 px-0"
+              onClick={() => onRemove(item.producto.id)}
+            >
               ✕
             </Button>
           </div>
@@ -102,9 +109,9 @@ function CartFooter({
 }) {
   return (
     <div className="shrink-0 border-t border-stone-200 bg-white pt-3">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
         <span className="text-sm text-stone-500">Total referencia</span>
-        <span className="text-2xl font-bold text-amber-700">{formatCOP(total)}</span>
+        <span className="text-2xl font-bold tabular-nums text-amber-700">{formatCOP(total)}</span>
       </div>
       <p className="mt-1 text-xs text-stone-400">{hint}</p>
       {message && <p className="mt-2 text-sm text-amber-800">{message}</p>}

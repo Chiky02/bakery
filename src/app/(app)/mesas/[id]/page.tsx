@@ -587,8 +587,9 @@ export default function MesaDetailPage() {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  className="rounded border p-1"
+                  className="rounded-lg border p-2.5"
                   disabled={item.id.startsWith("temp-")}
+                  aria-label="Quitar uno"
                   onClick={() => setCantidad(item.id, item.cantidad - 1)}
                 >
                   <Minus className="h-3.5 w-3.5" />
@@ -596,8 +597,9 @@ export default function MesaDetailPage() {
                 <span className="min-w-6 text-center font-medium">{item.cantidad}</span>
                 <button
                   type="button"
-                  className="rounded border p-1"
+                  className="rounded-lg border p-2.5"
                   disabled={item.id.startsWith("temp-")}
+                  aria-label="Agregar uno"
                   onClick={() => setCantidad(item.id, item.cantidad + 1)}
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -768,7 +770,7 @@ export default function MesaDetailPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <Link href="/mesas" className="text-sm text-orange-700 hover:underline">
             ← Mesas

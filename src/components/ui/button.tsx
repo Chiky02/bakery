@@ -21,11 +21,11 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     <button
       ref={ref}
       className={cn(
-        "inline-flex items-center justify-center rounded-lg font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none",
+        "inline-flex touch-manipulation items-center justify-center rounded-lg font-medium transition-colors disabled:pointer-events-none disabled:opacity-50",
         variants[variant],
-        size === "sm" && "px-3 py-1.5 text-sm",
-        size === "md" && "px-4 py-2 text-sm",
-        size === "lg" && "px-6 py-3 text-base",
+        size === "sm" && "min-h-10 px-3 py-2 text-sm sm:min-h-8 sm:py-1.5",
+        size === "md" && "min-h-11 px-4 py-2.5 text-base sm:min-h-9 sm:py-2 sm:text-sm",
+        size === "lg" && "min-h-12 px-6 py-3 text-base",
         className,
       )}
       {...props}

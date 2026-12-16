@@ -243,7 +243,7 @@ export default function CocinaPage() {
                     <label className="flex cursor-pointer items-center gap-2">
                       <input
                         type="checkbox"
-                        className="h-4 w-4 rounded"
+                        className="h-5 w-5 rounded"
                         checked={allOn}
                         onChange={(e) => {
                           const next = { ...checked };
@@ -274,7 +274,7 @@ export default function CocinaPage() {
                     >
                       <input
                         type="checkbox"
-                        className="h-4 w-4 shrink-0 rounded"
+                        className="h-5 w-5 shrink-0 rounded"
                         checked={!!checked[item.id]}
                         onChange={(e) =>
                           setChecked((c) => ({ ...c, [item.id]: e.target.checked }))

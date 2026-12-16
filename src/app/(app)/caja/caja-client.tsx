@@ -586,7 +586,7 @@ export function CajaClient({
           ) : (
             <ul className="mt-4 max-h-80 divide-y overflow-y-auto">
               {ventas.map((v) => (
-                <li key={v.id} className="flex items-center justify-between gap-2 py-3 text-sm">
+                <li key={v.id} className="flex flex-col gap-2 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p>{formatDateTime(v.fecha_hora)}</p>
                     <p className="capitalize text-stone-500">{v.medio_pago}</p>
@@ -621,7 +621,7 @@ export function CajaClient({
         ) : (
           <ul className="mt-4 max-h-72 divide-y overflow-y-auto">
             {mesasCerradasHoy.map((m) => (
-              <li key={m.id} className="flex items-center justify-between gap-2 py-3 text-sm">
+              <li key={m.id} className="flex flex-col gap-2 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="font-medium">{m.mesa_nombre}</p>
                   <p className="text-xs text-stone-500">
@@ -656,7 +656,7 @@ export function CajaClient({
           </div>
           <ul className="mt-4 divide-y">
             {facturasRecientes.map((f) => (
-              <li key={f.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+              <li key={f.id} className="flex flex-col gap-2 py-2 text-sm sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="font-medium">
                     {f.numero} · {f.cliente_nombre}

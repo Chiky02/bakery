@@ -356,8 +356,8 @@ export default async function ReportesPage({
       </div>
 
       <Card>
-        <form className="flex flex-wrap items-end gap-3" method="get">
-          <div>
+        <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,11rem)_minmax(0,11rem)_auto_1fr] lg:items-end" method="get">
+          <div className="min-w-0">
             <label htmlFor="rep-desde" className="text-xs font-medium">
               Desde
             </label>
@@ -366,10 +366,10 @@ export default async function ReportesPage({
               type="date"
               name="desde"
               defaultValue={desdeInput}
-              className="mt-1 block rounded-lg border border-stone-300 px-3 py-2 text-sm"
+              className="mt-1 block w-full min-w-0 rounded-lg border border-stone-300 px-3 py-2 text-base sm:text-sm"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label htmlFor="rep-hasta" className="text-xs font-medium">
               Hasta
             </label>
@@ -378,11 +378,11 @@ export default async function ReportesPage({
               type="date"
               name="hasta"
               defaultValue={hastaInput}
-              className="mt-1 block rounded-lg border border-stone-300 px-3 py-2 text-sm"
+              className="mt-1 block w-full min-w-0 rounded-lg border border-stone-300 px-3 py-2 text-base sm:text-sm"
             />
           </div>
-          <Button type="submit">Filtrar</Button>
-          <div className="flex flex-wrap gap-2 pb-0.5">
+          <Button type="submit" className="sm:col-span-2 lg:col-span-1">Filtrar</Button>
+          <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-1 lg:justify-end">
             <Link href={`/reportes${qHoy}`}>
               <Button type="button" variant="ghost" size="sm">
                 Hoy

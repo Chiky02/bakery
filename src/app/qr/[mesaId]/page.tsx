@@ -156,7 +156,7 @@ export default function QrMenuPage() {
             {cart.map((i) => (
               <li
                 key={i.producto.id}
-                className="flex items-center justify-between rounded-xl border border-orange-100 bg-white p-3"
+                className="flex flex-col gap-3 rounded-xl border border-orange-100 bg-white p-3 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between"
               >
                 <div>
                   <p className="font-medium">{i.producto.nombre}</p>
@@ -164,15 +164,30 @@ export default function QrMenuPage() {
                     {formatCOP(i.producto.precio * i.cantidad)}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => updateQty(i.producto.id, -1)}>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    className="flex h-11 w-11 items-center justify-center rounded-lg border border-stone-200"
+                    onClick={() => updateQty(i.producto.id, -1)}
+                    aria-label="Quitar uno"
+                  >
                     <Minus className="h-4 w-4" />
                   </button>
-                  <span className="min-w-6 text-center font-semibold">{i.cantidad}</span>
-                  <button type="button" onClick={() => updateQty(i.producto.id, 1)}>
+                  <span className="min-w-6 text-center font-semibold tabular-nums">{i.cantidad}</span>
+                  <button
+                    type="button"
+                    className="flex h-11 w-11 items-center justify-center rounded-lg border border-stone-200"
+                    onClick={() => updateQty(i.producto.id, 1)}
+                    aria-label="Agregar uno"
+                  >
                     <Plus className="h-4 w-4" />
                   </button>
-                  <button type="button" onClick={() => updateQty(i.producto.id, -i.cantidad)}>
+                  <button
+                    type="button"
+                    className="flex h-11 w-11 items-center justify-center rounded-lg"
+                    onClick={() => updateQty(i.producto.id, -i.cantidad)}
+                    aria-label="Quitar producto"
+                  >
                     <Trash2 className="h-4 w-4 text-red-600" />
                   </button>
                 </div>
@@ -217,7 +232,7 @@ export default function QrMenuPage() {
       </div>
 
       {cartCount > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-orange-200 bg-white/95 p-3 shadow-lg backdrop-blur">
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-orange-200 bg-white/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg backdrop-blur">
           <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="flex items-center gap-1.5 text-sm font-medium">

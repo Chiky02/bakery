@@ -59,11 +59,11 @@ export function AceptarTerminosClient({ vigente }: { vigente: Vigente }) {
 
         {error && <p className="text-sm text-red-600">{error}</p>}
 
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="ghost" disabled={accepting} onClick={salir}>
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button type="button" variant="ghost" className="w-full sm:w-auto" disabled={accepting} onClick={salir}>
             No acepto / salir
           </Button>
-          <Button type="button" disabled={accepting} onClick={() => void aceptar()}>
+          <Button type="button" className="w-full sm:w-auto" disabled={accepting} onClick={() => void aceptar()}>
             {accepting ? "Registrando…" : "He leído y acepto"}
           </Button>
         </div>

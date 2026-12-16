@@ -210,7 +210,7 @@ export default function EncargosPage() {
         )}
       </div>
 
-      <div className="flex gap-2 border-b border-stone-200 pb-px">
+      <div className="tabs-scroll">
         {canList && (
           <button
             type="button"

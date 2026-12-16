@@ -35,7 +35,9 @@ export function ProductGrid({
           <div
             className={cn(
               "grid gap-2",
-              compact ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4",
+              compact
+                ? "grid-cols-2 sm:grid-cols-3 xl:grid-cols-4"
+                : "grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5",
             )}
           >
             {items.map((p) => (
@@ -45,19 +47,19 @@ export function ProductGrid({
                 disabled={!p.disponible}
                 onClick={() => onSelect(p, 1)}
                 className={cn(
-                  "rounded-xl border p-3 text-left transition active:scale-[0.98]",
+                  "min-h-[5.5rem] rounded-xl border p-3 text-left transition active:scale-[0.98]",
                   p.disponible
                     ? "border-stone-200 bg-white hover:border-orange-300 hover:bg-orange-50/60"
                     : "cursor-not-allowed border-stone-100 bg-stone-50 opacity-50",
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="text-sm font-medium leading-tight">{p.nombre}</span>
+                  <span className="text-sm font-medium leading-snug">{p.nombre}</span>
                   {!p.disponible ? (
                     <Badge color="danger">Agotado</Badge>
                   ) : (
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800">
-                      <Plus className="h-3.5 w-3.5" aria-hidden />
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+                      <Plus className="h-4 w-4" aria-hidden />
                     </span>
                   )}
                 </div>

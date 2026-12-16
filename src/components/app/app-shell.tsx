@@ -11,6 +11,71 @@ import type { Notificacion, Panaderia } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Bell, Menu, X } from "lucide-react";
+
+const BOTTOM_NAV_HREFS = [
+  "/dashboard",
+  "/mostrador",
+  "/mesas",
+  "/cocina",
+  "/caja",
+  "/produccion",
+  "/encargos",
+];
+
+function MobileBottomNav({
+  nav,
+  pathname,
+  onOpenMenu,
+}: {
+  nav: ReturnType<typeof navForRole>;
+  pathname: string;
+  onOpenMenu: () => void;
+}) {
+  const preferred = BOTTOM_NAV_HREFS.map((href) => nav.find((item) => item.href === href)).filter(
+    (item): item is ReturnType<typeof navForRole>[number] => !!item,
+  );
+  const items = (preferred.length >= 2 ? preferred : nav).slice(0, 4);
+
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-white/95 pb-[max(0.25rem,env(safe-area-inset-bottom))] backdrop-blur-sm lg:hidden">
+      <ul className="flex">
+        {items.map((item) => {
+          const Icon = item.icon;
+          const active =
+            item.href === "/mesas"
+              ? pathname === "/mesas" ||
+                (pathname.startsWith("/mesas/") && !pathname.startsWith("/mesas/gestion"))
+              : pathname === item.href || pathname.startsWith(`${item.href}/`);
+          return (
+            <li key={item.href} className="min-w-0 flex-1">
+              <Link
+                href={item.href}
+                prefetch={false}
+                className={cn(
+                  "flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium leading-tight",
+                  active ? "text-orange-800" : "text-stone-500",
+                )}
+              >
+                <Icon className="h-5 w-5 shrink-0" />
+                <span className="max-w-full truncate">{item.label}</span>
+              </Link>
+            </li>
+          );
+        })}
+        <li className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={onOpenMenu}
+            className="flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium text-stone-500"
+          >
+            <Menu className="h-5 w-5" />
+            Menú
+          </button>
+        </li>
+      </ul>
+    </nav>
+  );
+}
 import { notificationHref } from "@/lib/notifications";
 import { ImpersonateBanner, ImpersonateControls } from "@/components/app/impersonate-controls";
 import { OfflineBanner } from "@/components/app/offline-banner";
@@ -43,7 +108,7 @@ function NavLinks({
             prefetch={false}
             onClick={onNavigate}
             className={cn(
-              "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+              "flex items-center gap-2.5 rounded-lg px-3 py-3 text-sm font-medium transition-colors lg:py-2",
               active
                 ? "bg-orange-100 text-orange-950"
                 : "text-stone-600 hover:bg-stone-100",
@@ -171,11 +236,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const brand = panaderia.nombre_publico?.trim() || panaderia.nombre;
+  const posSheet =
+    pathname === "/mostrador" ||
+    (pathname.startsWith("/mesas/") && !pathname.startsWith("/mesas/gestion"));
+  const showBottomNav = !posSheet;
 
   return (
     <div className="flex h-dvh overflow-hidden bg-background">
       <SessionKeepAlive />
-      <aside className="hidden h-dvh w-64 shrink-0 flex-col overflow-hidden border-r border-stone-200 bg-white md:flex">
+      <aside className="hidden h-dvh w-64 shrink-0 flex-col overflow-hidden border-r border-stone-200 bg-white lg:flex">
         <div className="shrink-0 border-b border-stone-200 p-5">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-orange-700">
             Panel
@@ -224,8 +293,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             impersonatingUser={impersonatingUser}
           />
         )}
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-200 bg-white px-3 py-3 md:px-4">
-          <div className="flex min-w-0 items-center gap-2 md:hidden">
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-200 bg-white px-3 py-3 lg:px-4">
+          <div className="flex min-w-0 items-center gap-2 lg:hidden">
             <Button
               variant="ghost"
               size="sm"
@@ -256,11 +325,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <>
                   <button
                     type="button"
-                    className="fixed inset-0 z-40 bg-stone-900/20 md:hidden"
+                    className="fixed inset-0 z-40 bg-stone-900/20 lg:hidden"
                     aria-label="Cerrar notificaciones"
                     onClick={() => setOpenNotif(false)}
                   />
-                  <div className="fixed inset-x-3 top-16 z-50 flex max-h-[min(70dvh,28rem)] flex-col overflow-hidden rounded-xl border border-stone-200 bg-white shadow-lg md:absolute md:inset-x-auto md:right-0 md:top-auto md:mt-2 md:max-h-none md:w-80">
+                  <div className="fixed inset-x-3 top-16 z-50 flex max-h-[min(70dvh,28rem)] flex-col overflow-hidden rounded-xl border border-stone-200 bg-white shadow-lg lg:absolute lg:inset-x-auto lg:right-0 lg:top-auto lg:mt-2 lg:max-h-none lg:w-80">
                     <div className="flex items-center justify-between gap-2 border-b border-stone-100 px-3 py-2">
                       <p className="text-sm font-semibold">Notificaciones</p>
                       {notifs.length > 0 && (
@@ -314,14 +383,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </>
               )}
             </div>
-            <Button variant="ghost" size="sm" className="md:hidden" onClick={logout}>
+            <Button variant="ghost" size="sm" className="lg:hidden" onClick={() => setLogoutOpen(true)}>
               Salir
             </Button>
           </div>
         </header>
 
         {mobileOpen && (
-          <div className="fixed inset-0 z-50 md:hidden">
+          <div className="fixed inset-0 z-50 lg:hidden">
             <button
               type="button"
               className="absolute inset-0 bg-stone-900/40"
@@ -395,7 +464,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        <main className="min-h-0 flex-1 overflow-auto p-4 md:p-6">{children}</main>
+        <main
+          className={cn(
+            "min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-4 md:p-6 lg:p-8",
+            showBottomNav && "pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-8",
+          )}
+        >
+          <div className="mx-auto w-full max-w-[88rem]">{children}</div>
+        </main>
+        {showBottomNav && (
+          <MobileBottomNav
+            nav={nav}
+            pathname={pathname}
+            onOpenMenu={() => setMobileOpen(true)}
+          />
+        )}
       </div>
 
       {logoutOpen && (

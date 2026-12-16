@@ -230,7 +230,7 @@ export default function UsuariosPage() {
         </p>
       </div>
 
-      <div className="flex gap-2 border-b border-stone-200 pb-px">
+      <div className="tabs-scroll">
         {(
           [
             { id: "equipo" as const, label: "Equipo", show: true },

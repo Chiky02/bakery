@@ -203,7 +203,7 @@ export default async function DashboardPage() {
         </Card>
         <Card>
           <p className="text-sm text-stone-500">Producto top hoy</p>
-          <p className="mt-1 text-2xl font-bold">{topProductos[0]?.nombre ?? "—"}</p>
+          <p className="mt-1 break-words text-2xl font-bold leading-tight">{topProductos[0]?.nombre ?? "—"}</p>
         </Card>
       </div>
 
@@ -233,8 +233,8 @@ export default async function DashboardPage() {
           ) : (
             <ul className="mt-4 space-y-2">
               {topProductos.map((p, i) => (
-                <li key={p.nombre} className="flex justify-between text-sm">
-                  <span>
+                <li key={p.nombre} className="flex items-start justify-between gap-3 text-sm">
+                  <span className="min-w-0 break-words">
                     {i + 1}. {p.nombre}
                   </span>
                   <Badge>{p.qty} uds</Badge>
