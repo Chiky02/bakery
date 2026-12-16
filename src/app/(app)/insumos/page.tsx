@@ -36,7 +36,6 @@ export default function InsumosPage() {
   const [precioPresentacion, setPrecioPresentacion] = useState("");
   const [unidadBase, setUnidadBase] = useState("");
   const [unidadCompra, setUnidadCompra] = useState("");
-  const [unidadesPorPresentacion, setUnidadesPorPresentacion] = useState("");
   const [factorPresentacionBase, setFactorPresentacionBase] = useState("");
   const [loteControlado, setLoteControlado] = useState(false);
   const [stock, setStock] = useState("");
@@ -96,6 +95,8 @@ export default function InsumosPage() {
     e.preventDefault();
     if (!canCreate || !panaderiaId || !nombre.trim() || !categoriaId || !unidadBase || !unidadCompra) return;
     const supabase = createClient();
+    const mismaUnidad = normalizeUnidad(unidadBase) === normalizeUnidad(unidadCompra);
+    const equivalencia = mismaUnidad ? 1 : Number(factorPresentacionBase) || 1;
 
     if (editId) {
       const payload = {
@@ -107,8 +108,8 @@ export default function InsumosPage() {
         precio_presentacion: precioPresentacion === "" ? null : Number(precioPresentacion),
         unidad_base: normalizeUnidad(unidadBase),
         unidad_compra: normalizeUnidad(unidadCompra),
-        unidades_por_presentacion: Number(unidadesPorPresentacion) || 1,
-        factor_presentacion_base: Number(factorPresentacionBase) || 1,
+        unidades_por_presentacion: equivalencia,
+        factor_presentacion_base: equivalencia,
         lote_controlado: loteControlado,
         updated_at: new Date().toISOString(),
       };
@@ -135,8 +136,8 @@ export default function InsumosPage() {
         precio_presentacion: precioPresentacion === "" ? null : Number(precioPresentacion),
         unidad_base: normalizeUnidad(unidadBase),
         unidad_compra: normalizeUnidad(unidadCompra),
-        unidades_por_presentacion: Number(unidadesPorPresentacion) || 1,
-        factor_presentacion_base: Number(factorPresentacionBase) || 1,
+        unidades_por_presentacion: equivalencia,
+        factor_presentacion_base: equivalencia,
         lote_controlado: loteControlado,
         orden: 0,
         control_stock: true,
@@ -174,7 +175,6 @@ export default function InsumosPage() {
     setPrecioPresentacion("");
     setUnidadBase("");
     setUnidadCompra("");
-    setUnidadesPorPresentacion("");
     setFactorPresentacionBase("");
     setLoteControlado(false);
     setStock("");
@@ -196,7 +196,6 @@ export default function InsumosPage() {
     setUnidadBase(base);
     setUnidadCompra(compra);
     if (base || compra) setUnidades(resolveUnidades([...unidades, base, compra]));
-    setUnidadesPorPresentacion(String(item.unidades_por_presentacion ?? 1));
     setFactorPresentacionBase(String(item.factor_presentacion_base ?? item.unidades_por_presentacion ?? 1));
     setLoteControlado(!!item.lote_controlado);
     setCategoriaId(item.categoria_id);
@@ -215,7 +214,6 @@ export default function InsumosPage() {
     setPrecioPresentacion("");
     setUnidadBase("");
     setUnidadCompra("");
-    setUnidadesPorPresentacion("");
     setFactorPresentacionBase("");
     setLoteControlado(false);
     setStock("");
@@ -510,34 +508,33 @@ export default function InsumosPage() {
               />
               Controlar lote y vencimiento
             </label>
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium">Unidades dentro de la presentación</span>
-              <Input
-                type="number"
-                min="0.001"
-                step="0.001"
-                placeholder="Ej. 12 paquetes por caja"
-                value={unidadesPorPresentacion}
-                onChange={(e) => setUnidadesPorPresentacion(e.target.value)}
-              />
-              <span className="mt-1 block text-xs text-stone-500">
-                Cantidad de unidades comerciales que contiene la compra; usa 1 si llega suelta.
-              </span>
-            </label>
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium">Unidad de stock por presentación</span>
-              <Input
-                type="number"
-                min="0.001"
-                step="0.001"
-                placeholder="Ej. 50 kg por bulto"
-                value={factorPresentacionBase}
-                onChange={(e) => setFactorPresentacionBase(e.target.value)}
-              />
-              <span className="mt-1 block text-xs text-stone-500">
-                Cuánto inventario agrega una unidad de compra. Ejemplo: 1 bulto = 50 kg.
-              </span>
-            </label>
+            {normalizeUnidad(unidadBase) &&
+            normalizeUnidad(unidadCompra) &&
+            normalizeUnidad(unidadBase) !== normalizeUnidad(unidadCompra) ? (
+              <label className="block text-sm sm:col-span-2 lg:col-span-4">
+                <span className="mb-1 block font-medium">
+                  1 {unidadCompra} suma cuántos {unidadBase} al inventario
+                </span>
+                <Input
+                  type="number"
+                  min="0.001"
+                  step="0.001"
+                  placeholder={`Ej. 50 ${unidadBase}`}
+                  value={factorPresentacionBase}
+                  onChange={(e) => setFactorPresentacionBase(e.target.value)}
+                  required
+                />
+                <span className="mt-1 block text-xs text-stone-500">
+                  Al recibir 1 {unidadCompra} el stock sube esa cantidad de {unidadBase}. La receta
+                  descuenta en {unidadBase}.
+                </span>
+              </label>
+            ) : (
+              <p className="text-xs text-stone-500 sm:col-span-2 lg:col-span-4">
+                La compra y el inventario usan la misma unidad
+                {unidadBase ? `: ${unidadBase}` : ""}. Recibir 1 suma 1 al stock.
+              </p>
+            )}
             {!editId && canAdjustStock && (
               <Input
                 type="number"
@@ -621,10 +618,15 @@ export default function InsumosPage() {
                     {i.codigo_barras_ean14 ? ` · EAN14 ${i.codigo_barras_ean14}` : ""}
                   </p>
                   <p className="text-xs text-stone-500">
-                    {i.unidad_compra ? `Compra: ${i.unidad_compra}` : "Compra: unidad"}
-                    {i.unidades_por_presentacion && i.unidades_por_presentacion !== 1
-                      ? ` × ${i.unidades_por_presentacion}`
-                      : ""}
+                    {(() => {
+                      const base = i.unidad_base ?? "unidad";
+                      const compra = i.unidad_compra ?? base;
+                      const factor = Number(i.factor_presentacion_base ?? i.unidades_por_presentacion ?? 1);
+                      if (normalizeUnidad(compra) === normalizeUnidad(base)) {
+                        return `Inventario en ${base}`;
+                      }
+                      return `1 ${compra} = ${factor} ${base}`;
+                    })()}
                     {i.precio_unitario != null ? ` · Unitario ${formatCOP(i.precio_unitario)}` : ""}
                     {i.precio_presentacion != null
                       ? ` · Presentación ${formatCOP(i.precio_presentacion)}`

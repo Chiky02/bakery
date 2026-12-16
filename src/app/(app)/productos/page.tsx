@@ -720,7 +720,7 @@ export default function ProductosPage() {
                     onChange={(e) => setForm({ ...form, merma_porcentaje: e.target.value })}
                   />
                   <p className="mt-1 text-xs text-stone-500">
-                    Porcentaje adicional consumido como pérdida o desperdicio. Usa 0 si no aplica.
+                    Aumenta la materia prima de la receta. No cambia cuántos productos entran al stock. Usa 0 si no aplica.
                   </p>
                 </div>
               </>

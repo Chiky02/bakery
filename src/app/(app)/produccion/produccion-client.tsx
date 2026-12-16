@@ -8,7 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { formatCOP } from "@/lib/format";
 import { ArrowLeft, Eye, Pencil, Plus, Save, Trash2 } from "lucide-react";
+
+function formatQty(n: number) {
+  const rounded = Math.round((Number(n) || 0) * 1000) / 1000;
+  return String(rounded);
+}
 
 const RECETAS_PAGE_SIZE = 10;
 
@@ -18,6 +24,7 @@ type ProdRow = {
   stock?: number | null;
   unidad_base?: string;
   rendimiento_por_unidad?: number;
+  merma_porcentaje?: number;
   receta_count?: number;
   receta_items?: Array<{
     insumo_id: string;
@@ -27,9 +34,12 @@ type ProdRow = {
   }>;
 };
 
+type ConsumoHistorial = { nombre: string; unidad: string; cantidad: number };
+
 type Registro = {
   id: string;
   cantidad: number;
+  tandas?: number | null;
   cantidad_real?: number | null;
   modo_consumo?: "receta" | "real";
   notas?: string | null;
@@ -38,7 +48,30 @@ type Registro = {
   costo_total?: number | null;
   anulado_at?: string | null;
   nota_anulacion?: string | null;
-  productos?: { nombre?: string } | null;
+  productos?: { nombre?: string; unidad_base?: string | null } | null;
+  consumos?: ConsumoHistorial[];
+};
+
+type PreviewConsumo = {
+  insumo_id: string;
+  nombre: string;
+  unidad: string;
+  necesario: number;
+  disponible: number;
+  desde_stock: number;
+  elaborado: number;
+  faltante: number;
+  motivo?: string | null;
+  ajustado?: boolean;
+};
+
+type PreviewLinea = {
+  producto_id: string;
+  producto_nombre: string;
+  unidad: string;
+  tandas: number;
+  entra: number;
+  consumos: PreviewConsumo[];
 };
 
 type Insumo = {
@@ -89,8 +122,9 @@ export function ProduccionClient() {
   const [costosProduccion, setCostosProduccion] = useState<Record<string, number>>({});
   const [preview, setPreview] = useState<{
     loading: boolean;
-    items: Array<{ insumo_id: string; nombre: string; unidad_base: string; necesario: number; disponible: number; faltante: number; costo_estimado: number }>;
-  }>({ loading: false, items: [] });
+    lineas: PreviewLinea[];
+    error: string;
+  }>({ loading: false, lineas: [], error: "" });
 
   const load = useCallback(async () => {
     const res = await fetch("/api/produccion");
@@ -206,62 +240,56 @@ export function ProduccionClient() {
     [insumos],
   );
 
-  async function cargarVistaPrevia() {
-    const tandas = lineasTanda
+  const vistaKey = JSON.stringify(
+    lineasTanda.map((line) => ({
+      producto_id: line.producto_id,
+      cantidad: line.cantidad,
+      cantidad_real: line.cantidad_real,
+      consumo_real: line.consumo_real,
+    })),
+  );
+
+  useEffect(() => {
+    const items = lineasTanda
       .filter((line) => line.producto_id && Number(line.cantidad) > 0)
       .map((line) => ({
         producto_id: line.producto_id,
-        tandas: Number(line.cantidad),
-        consumo_real: line.consumo_real,
+        cantidad: Number(line.cantidad),
+        cantidad_real: line.cantidad_real ? Number(line.cantidad_real) : undefined,
+        consumos_reales: Object.entries(line.consumo_real)
+          .filter(([, cantidad]) => Number(cantidad) > 0)
+          .map(([insumo_id, cantidad]) => ({ insumo_id, cantidad: Number(cantidad) })),
       }));
-    if (tandas.length === 0) {
-      setPreview({ loading: false, items: [] });
+    if (items.length === 0) {
+      setPreview({ loading: false, lineas: [], error: "" });
       return;
     }
-    setPreview((current) => ({ ...current, loading: true }));
-    const agregados = new Map<string, { nombre: string; unidad_base: string; necesario: number; disponible: number }>();
-    for (const tanda of tandas) {
-      const res = await fetch(`/api/produccion/recetas?producto_id=${encodeURIComponent(tanda.producto_id)}`);
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) continue;
-      for (const item of body.items ?? []) {
-        const insumo = (body.insumos ?? []).find((candidate: Insumo) => candidate.id === item.insumo_id);
-        const real = Number(tanda.consumo_real[item.insumo_id] || 0);
-        const necesario = real > 0
-          ? real
-          : Number(item.cantidad_por_unidad) * tanda.tandas;
-        const previo = agregados.get(item.insumo_id);
-        agregados.set(item.insumo_id, {
-          nombre: insumo?.nombre ?? "Insumo",
-          unidad_base: insumo?.unidad_base ?? "unidad",
-          necesario: (previo?.necesario ?? 0) + necesario,
-          disponible: Number(insumo?.stock ?? 0),
-        });
-      }
-    }
-    const { data: lotes } = await fetch("/api/inventario/lotes").then((r) => r.json().catch(() => ({ data: [] }))).catch(() => ({ data: [] })) as { data?: Array<{ insumo_id: string; cantidad_disponible: number; costo_unitario_base: number; fecha_vencimiento?: string | null }> };
-    setPreview({
-      loading: false,
-      items: [...agregados.entries()].map(([insumo_id, item]) => ({
-        insumo_id,
-        ...item,
-        faltante: Math.max(0, item.necesario - item.disponible),
-        costo_estimado: (() => {
-          let remaining = item.necesario;
-          let cost = 0;
-          for (const lote of (lotes ?? [])
-            .filter((candidate) => candidate.insumo_id === insumo_id)
-            .sort((a, b) => (a.fecha_vencimiento ?? "9999-12-31").localeCompare(b.fecha_vencimiento ?? "9999-12-31"))) {
-            const used = Math.min(remaining, Number(lote.cantidad_disponible) || 0);
-            cost += used * (Number(lote.costo_unitario_base) || 0);
-            remaining -= used;
-            if (remaining <= 0) break;
+    let cancelled = false;
+    const timeoutId = window.setTimeout(() => {
+      setPreview((current) => ({ ...current, loading: true, error: "" }));
+      void fetch("/api/produccion/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }),
+      })
+        .then(async (res) => {
+          const body = await res.json().catch(() => ({}));
+          if (cancelled) return;
+          if (!res.ok) {
+            setPreview({ loading: false, lineas: [], error: body.error ?? "No se pudo calcular" });
+            return;
           }
-          return cost;
-        })(),
-      })),
-    });
-  }
+          setPreview({ loading: false, lineas: body.lineas ?? [], error: "" });
+        })
+        .catch(() => {
+          if (!cancelled) setPreview({ loading: false, lineas: [], error: "No se pudo calcular" });
+        });
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+    };
+  }, [vistaKey, lineasTanda]);
 
   async function registrar(e: React.FormEvent) {
     e.preventDefault();
@@ -286,8 +314,11 @@ export function ProduccionClient() {
       setError("No repitas el mismo producto. Suma la cantidad en una sola línea.");
       return;
     }
-    const conConsumoReal = items.some((i) => i.consumos_reales.length > 0);
-    if (conConsumoReal && !confirm("Usarás consumo real de insumos: se reemplazará el consumo teórico de la receta. ¿Registrar?")) {
+    const falta = preview.lineas.some((linea) =>
+      (linea.consumos ?? []).some((consumo) => Number(consumo.faltante) > 0),
+    );
+    if (falta) {
+      setError("No alcanza la materia prima. Revisa la cuenta de abajo antes de registrar.");
       return;
     }
     setLoading(true);
@@ -309,8 +340,8 @@ export function ProduccionClient() {
     setNotas("");
     setMsg(
       items.length === 1
-        ? "Producción registrada. El stock del producto ya subió."
-        : `Se registraron ${items.length} productos. El stock ya subió.`,
+        ? "Producción registrada. Entró el producto al stock y se descontó la receta."
+        : `Se registraron ${items.length} productos. Entró el stock y se descontó cada receta.`,
     );
     await load();
     setTab("historial");
@@ -555,18 +586,27 @@ export function ProduccionClient() {
                   </div>
                   {line.producto_id && (
                     <Card className="space-y-2 border-stone-200">
-                      <p className="text-xs font-medium text-stone-600">Consumo real opcional por tanda</p>
+                      <p className="text-xs font-medium text-stone-600">Ajuste de esta producción</p>
+                      <p className="text-xs text-stone-500">
+                        Vacío usa la receta, con la merma. Un número reemplaza solo ese insumo, en el total de las tandas.
+                      </p>
                       {(() => {
                         const producto = productos.find((item) => item.id === line.producto_id);
                         const receta = producto?.receta_items ?? [];
                         if (receta.length === 0) {
                           return <p className="text-xs text-stone-500">No hay receta configurada.</p>;
                         }
-                        return receta.map((item) => (
+                        return receta.map((item) => {
+                          const tandas = Number(line.cantidad) || 0;
+                          const merma = Number(producto?.merma_porcentaje ?? 0);
+                          const teorico = Number(item.cantidad_por_unidad) * tandas * (1 + merma / 100);
+                          return (
                           <div key={item.insumo_id} className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
                             <p className="min-w-0 text-sm">
                               <span className="font-medium">{item.insumo_nombre}</span>
-                              <span className="ml-2 text-xs text-stone-500">por tanda</span>
+                              <span className="mt-0.5 block text-xs text-stone-500">
+                                Receta: {formatQty(teorico)} {item.unidad_base} en total
+                              </span>
                             </p>
                             <div className="flex min-w-0">
                               <Input
@@ -594,43 +634,53 @@ export function ProduccionClient() {
                               </span>
                             </div>
                           </div>
-                        ));
+                          );
+                        });
                       })()}
                     </Card>
                   )}
                 </div>
               ))}
               <div>
-                <div className="flex items-center justify-between gap-2">
-                  <label className="mb-1 block text-sm font-medium">Notas</label>
-                  <Button type="button" size="sm" variant="secondary" onClick={() => void cargarVistaPrevia()}>
-                    Vista previa
-                  </Button>
-                </div>
+                <label className="mb-1 block text-sm font-medium">Notas</label>
                 <Input
                   placeholder="Turno mañana, horno 2…"
                   value={notas}
                   onChange={(e) => setNotas(e.target.value)}
                 />
               </div>
-              {(preview.loading || preview.items.length > 0) && (
-                <Card className="space-y-2 border-amber-200 bg-amber-50/40">
-                  <CardTitle>Vista previa de materia prima</CardTitle>
+              {(preview.loading || preview.lineas.length > 0 || preview.error) && (
+                <Card className="space-y-3 border-amber-200 bg-amber-50/40">
+                  <CardTitle>Qué va a pasar</CardTitle>
                   {preview.loading ? (
-                    <p className="text-sm text-stone-500">Calculando consumo…</p>
-                  ) : preview.items.length === 0 ? (
-                    <p className="text-sm text-stone-500">No hay receta: no se descontará materia prima.</p>
+                    <p className="text-sm text-stone-500">Calculando…</p>
+                  ) : preview.error ? (
+                    <p className="text-sm text-red-700">{preview.error}</p>
                   ) : (
-                    <ul className="divide-y text-sm">
-                      {preview.items.map((item) => (
-                        <li key={item.insumo_id} className="flex flex-wrap justify-between gap-2 py-2">
-                          <span className="font-medium">{item.nombre}</span>
-                          <span className={item.faltante > 0 ? "text-red-700" : "text-emerald-700"}>
-                            Necesario {item.necesario} {item.unidad_base} · Disponible {item.disponible} · Falta {item.faltante} · Costo estimado ${item.costo_estimado.toFixed(2)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
+                    preview.lineas.map((linea) => (
+                      <div key={linea.producto_id} className="space-y-1 text-sm">
+                        <p className="font-medium text-stone-900">
+                          {formatQty(linea.tandas)} {Number(linea.tandas) === 1 ? "tanda" : "tandas"} de {linea.producto_nombre}: entran {formatQty(linea.entra)} {linea.unidad}
+                        </p>
+                        {(linea.consumos ?? []).length === 0 ? (
+                          <p className="text-stone-500">Sin receta: no se descuenta materia prima.</p>
+                        ) : (
+                          <ul className="space-y-1">
+                            {linea.consumos.map((item, index) => (
+                              <li key={`${item.insumo_id}-${index}`} className={item.faltante > 0 ? "text-red-700" : "text-stone-700"}>
+                                Salen {formatQty(item.necesario)} {item.unidad} de {item.nombre}
+                                {item.motivo ? ` (${item.motivo.toLowerCase()})` : ""}
+                                {item.ajustado ? " · número manual" : ""}
+                                {item.elaborado > 0
+                                  ? ` · usa ${formatQty(item.desde_stock)} del stock y elabora ${formatQty(item.elaborado)}`
+                                  : ""}
+                                {item.faltante > 0 ? ` · faltan ${formatQty(item.faltante)}` : ` · hay ${formatQty(item.disponible)}`}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ))
                   )}
                 </Card>
               )}
@@ -642,7 +692,15 @@ export function ProduccionClient() {
                 >
                   Agregar producto
                 </Button>
-                <Button type="submit" disabled={loading}>
+                <Button
+                  type="submit"
+                  disabled={
+                    loading ||
+                    preview.lineas.some((linea) =>
+                      (linea.consumos ?? []).some((consumo) => Number(consumo.faltante) > 0),
+                    )
+                  }
+                >
                   {loading ? "Registrando…" : "Registrar y subir stock"}
                 </Button>
               </div>
@@ -666,20 +724,23 @@ export function ProduccionClient() {
                       {new Date(r.created_at).toLocaleString("es-CO", {
                         timeZone: "America/Bogota",
                       })}
+                      {r.tandas != null ? ` · ${formatQty(Number(r.tandas))} ${Number(r.tandas) === 1 ? "tanda" : "tandas"}` : ""}
                       {r.notas ? ` · ${r.notas}` : ""}
                       {(r.costo_total != null || costosProduccion[r.id] != null)
-                        ? ` · Costo insumos $${Number(r.costo_total ?? costosProduccion[r.id]).toFixed(2)}`
-                        : ""}
-                      {(r.cantidad_real ?? r.cantidad) > 0 && (r.costo_total != null || costosProduccion[r.id] != null)
-                        ? ` · Costo unitario $${(Number(r.costo_total ?? costosProduccion[r.id]) / Number(r.cantidad_real ?? r.cantidad)).toFixed(2)}`
+                        ? ` · Costo insumos ${formatCOP(Number(r.costo_total ?? costosProduccion[r.id]))}`
                         : ""}
                     </p>
+                    {(r.consumos ?? []).length > 0 && (
+                      <p className="mt-1 text-xs text-stone-600">
+                        Salió {r.consumos!.map((c) => `${formatQty(c.cantidad)} ${c.unidad} de ${c.nombre}`).join(" · ")}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge color={r.anulado ? "danger" : "success"}>
                       {r.anulado
                         ? "Anulada"
-                        : `+${r.cantidad_real ?? r.cantidad}${r.cantidad_real != null ? " reales" : ""}`}
+                        : `+${formatQty(Number(r.cantidad_real ?? r.cantidad))} ${r.productos?.unidad_base ?? ""}`.trim()}
                     </Badge>
                     {!r.anulado && canCreate && (
                       <Button
@@ -727,9 +788,14 @@ export function ProduccionClient() {
                       </div>
                       {items.length > 0 && (
                         <p className="mt-1 text-xs text-stone-500">
+                          1 tanda
+                          {producto.rendimiento_por_unidad
+                            ? ` (${formatQty(Number(producto.rendimiento_por_unidad))} ${producto.unidad_base ?? "unidad"})`
+                            : ""}
+                          {": "}
                           {items
                             .slice(0, 3)
-                            .map((item) => `${item.insumo_nombre}: ${item.cantidad_por_unidad} ${item.unidad_base} por 1 tanda`)
+                            .map((item) => `${formatQty(Number(item.cantidad_por_unidad))} ${item.unidad_base} de ${item.insumo_nombre}`)
                             .join(" · ")}
                           {items.length > 3 ? ` · +${items.length - 3} más` : ""}
                         </p>
@@ -844,6 +910,11 @@ export function ProduccionClient() {
                     <span className="font-medium">{insumo?.nombre ?? "Insumo"}</span>
                     <span className="text-stone-600">
                       {line.cantidad_por_unidad} {insumo?.unidad_base ?? "unidad"} por 1 tanda
+                      {(() => {
+                        const producto = productos.find((item) => item.id === productoId);
+                        if (!producto?.rendimiento_por_unidad) return "";
+                        return ` · esa tanda entra ${formatQty(Number(producto.rendimiento_por_unidad))} ${producto.unidad_base ?? "unidad"}`;
+                      })()}
                     </span>
                   </li>
                 );

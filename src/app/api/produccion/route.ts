@@ -32,7 +32,7 @@ export async function GET() {
   ] = await Promise.all([
       supabase
         .from("produccion_registros")
-        .select("id, producto_id, cantidad, cantidad_real, modo_consumo, notas, costo_total, creado_por, created_at, anulado, anulado_at, nota_anulacion, productos(nombre)")
+        .select("id, producto_id, cantidad, tandas, cantidad_real, modo_consumo, notas, costo_total, creado_por, created_at, anulado, anulado_at, nota_anulacion, productos(nombre, unidad_base)")
         .eq("panaderia_id", ctx.panaderia.id)
         .order("created_at", { ascending: false })
         .limit(80),
@@ -58,6 +58,42 @@ export async function GET() {
   if (recetasErr) return NextResponse.json({ error: recetasErr.message }, { status: 400 });
   if (insumosErr) return NextResponse.json({ error: insumosErr.message }, { status: 400 });
 
+  const registroIds = (registros ?? []).map((r) => r.id);
+  const consumosPorProduccion = new Map<string, Array<{ nombre: string; unidad: string; cantidad: number }>>();
+  if (registroIds.length > 0) {
+    const { data: consumos } = await supabase
+      .from("insumo_consumos")
+      .select("produccion_id, insumo_id, cantidad_base")
+      .eq("panaderia_id", ctx.panaderia.id)
+      .in("produccion_id", registroIds);
+    const insumoIds = [...new Set((consumos ?? []).map((c) => c.insumo_id))];
+    const nombres = new Map<string, { nombre: string; unidad_base: string | null }>();
+    if (insumoIds.length > 0) {
+      const { data: insumosConsumidos } = await supabase
+        .from("productos")
+        .select("id, nombre, unidad_base")
+        .in("id", insumoIds);
+      for (const insumo of insumosConsumidos ?? []) {
+        nombres.set(insumo.id, insumo);
+      }
+    }
+    for (const consumo of consumos ?? []) {
+      const lista = consumosPorProduccion.get(consumo.produccion_id) ?? [];
+      const info = nombres.get(consumo.insumo_id);
+      const previo = lista.find((item) => item.nombre === (info?.nombre ?? "Insumo") && item.unidad === (info?.unidad_base ?? "unidad"));
+      const cantidad = Number(consumo.cantidad_base) || 0;
+      if (previo) previo.cantidad += cantidad;
+      else {
+        lista.push({
+          nombre: info?.nombre ?? "Insumo",
+          unidad: info?.unidad_base ?? "unidad",
+          cantidad,
+        });
+      }
+      consumosPorProduccion.set(consumo.produccion_id, lista);
+    }
+  }
+
   const insumosById = new Map((insumoCatalogo ?? []).map((insumo) => [insumo.id, insumo]));
   const recetaByProducto = new Map<string, Array<Record<string, unknown>>>();
   for (const receta of recetas ?? []) {
@@ -78,7 +114,10 @@ export async function GET() {
   }
 
   return NextResponse.json({
-    registros: registros ?? [],
+    registros: (registros ?? []).map((registro) => ({
+      ...registro,
+      consumos: consumosPorProduccion.get(registro.id) ?? [],
+    })),
     productos: (productos ?? [])
       .filter((p) => (p.tipo ?? "venta") !== "materia_prima")
       .map((p) => ({
