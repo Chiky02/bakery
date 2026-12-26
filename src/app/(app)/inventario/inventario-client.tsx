@@ -29,6 +29,8 @@ type Lote = {
   proveedores?: { nombre?: string } | null;
 };
 
+type Seccion = "productos" | "lotes" | "kardex" | "minimo" | "ajuste";
+
 type Mov = {
   id: string;
   tipo: string;
@@ -53,7 +55,9 @@ export function InventarioClient({
   const [soloBajos, setSoloBajos] = useState(false);
   const [productosPage, setProductosPage] = useState(1);
   const [msg, setMsg] = useState("");
+  const [seccion, setSeccion] = useState<Seccion>("productos");
   const [ajusteId, setAjusteId] = useState<string | null>(null);
+  const [ajusteNombre, setAjusteNombre] = useState("");
   const [ajusteQty, setAjusteQty] = useState("");
   const [ajusteNotas, setAjusteNotas] = useState("");
   const [minId, setMinId] = useState<string | null>(null);
@@ -198,6 +202,7 @@ export function InventarioClient({
     setAjusteQty("");
     setAjusteNotas("");
     setMsg("Stock actualizado");
+    setSeccion("productos");
     await reload();
     await loadKardex(kardexProducto || undefined);
   }
@@ -228,6 +233,7 @@ export function InventarioClient({
     setLoteAjusteQty("");
     setLoteAjusteNotas("");
     setMsg("Lote actualizado");
+    setSeccion("lotes");
     await reload();
     await loadLotes();
   }
@@ -249,6 +255,7 @@ export function InventarioClient({
     }
     setMinId(null);
     setMsg("Stock mínimo guardado");
+    setSeccion("productos");
     await reload();
   }
 
@@ -286,6 +293,38 @@ export function InventarioClient({
         </Card>
       </div>
 
+      <div className="tabs-scroll">
+        {(
+          [
+            { id: "productos", label: "Productos" },
+            { id: "lotes", label: "Lotes" },
+            { id: "kardex", label: "Kardex" },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => {
+              setMsg("");
+              if (tab.id === "kardex") {
+                setKardexProducto("");
+                setKardexNombre("");
+                void loadKardex();
+              }
+              setSeccion(tab.id);
+            }}
+            className={
+              seccion === tab.id
+                ? "border-b-2 border-orange-600 px-3 py-2 text-sm font-semibold text-orange-900"
+                : "px-3 py-2 text-sm font-medium text-stone-500 hover:text-stone-800"
+            }
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {seccion === "lotes" && (
       <Card id="lotes" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle>Lotes disponibles</CardTitle>
@@ -330,9 +369,12 @@ export function InventarioClient({
                           size="sm"
                           variant="secondary"
                           onClick={() => {
+                            setMsg("");
+                            setAjusteId(null);
                             setLoteAjusteId(lote.id);
                             setLoteAjusteQty("");
                             setLoteAjusteNotas("");
+                            setSeccion("ajuste");
                           }}
                         >
                           Ajustar
@@ -340,24 +382,6 @@ export function InventarioClient({
                       )}
                     </div>
                   </div>
-                  {loteAjusteId === lote.id && (
-                    <div className="mt-3 grid gap-2 sm:grid-cols-[10rem_1fr_auto_auto]">
-                      <Input
-                        type="number"
-                        step="0.001"
-                        placeholder="+/− cantidad"
-                        value={loteAjusteQty}
-                        onChange={(e) => setLoteAjusteQty(e.target.value)}
-                      />
-                      <Input
-                        placeholder="Motivo"
-                        value={loteAjusteNotas}
-                        onChange={(e) => setLoteAjusteNotas(e.target.value)}
-                      />
-                      <Button size="sm" onClick={() => void ajustarLote()}>Aplicar</Button>
-                      <Button size="sm" variant="ghost" onClick={() => setLoteAjusteId(null)}>Cancelar</Button>
-                    </div>
-                  )}
                 </li>
               );
             })}
@@ -391,7 +415,9 @@ export function InventarioClient({
           </div>
         )}
       </Card>
+      )}
 
+      {seccion === "productos" && (
       <Card className="space-y-3">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-[12rem] flex-1">
@@ -446,12 +472,11 @@ export function InventarioClient({
                     size="sm"
                     variant="secondary"
                     onClick={() => {
+                      setMsg("");
                       setKardexProducto(p.id);
                       setKardexNombre(p.nombre);
                       void loadKardex(p.id);
-                      window.setTimeout(() => {
-                        document.getElementById("kardex")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                      }, 0);
+                      setSeccion("kardex");
                     }}
                   >
                     Kardex
@@ -460,18 +485,28 @@ export function InventarioClient({
                     size="sm"
                     variant="secondary"
                     onClick={() => {
+                      setMsg("");
                       setMinId(p.id);
                       setMinNombre(p.nombre);
                       setMinVal(String(p.stock_minimo ?? 0));
-                      window.setTimeout(() => {
-                        document.getElementById("minimo")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                      }, 0);
+                      setSeccion("minimo");
                     }}
                   >
                     Mínimo
                   </Button>
                   {canAdjustStock && (
-                    <Button size="sm" onClick={() => setAjusteId(p.id)}>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setMsg("");
+                        setLoteAjusteId(null);
+                        setAjusteId(p.id);
+                        setAjusteNombre(p.nombre);
+                        setAjusteQty("");
+                        setAjusteNotas("");
+                        setSeccion("ajuste");
+                      }}
+                    >
                       Ajustar
                     </Button>
                   )}
@@ -502,12 +537,14 @@ export function InventarioClient({
           </nav>
         )}
       </Card>
+      )}
 
-      {canAdjustStock && ajusteId && (
+      {seccion === "ajuste" && canAdjustStock && ajusteId && (
         <Card className="space-y-3">
-          <CardTitle>Ajuste de stock</CardTitle>
-          <p className="text-xs text-stone-500">
-            Positivo = entrada · Negativo = salida/ajuste (ej. −2)
+          <CardTitle>Ajuste de {ajusteNombre}</CardTitle>
+          <p className="text-sm text-stone-500">
+            Stock actual: {Number(productos.find((p) => p.id === ajusteId)?.stock ?? 0)}.
+            Positivo suma y negativo resta.
           </p>
           <Input
             type="text"
@@ -523,14 +560,58 @@ export function InventarioClient({
           />
           <div className="flex gap-2">
             <Button onClick={() => void aplicarAjuste()}>Aplicar</Button>
-            <Button variant="ghost" onClick={() => setAjusteId(null)}>
-              Cancelar
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setAjusteId(null);
+                setSeccion("productos");
+              }}
+            >
+              Volver a productos
             </Button>
           </div>
         </Card>
       )}
 
-      {minId && (
+      {seccion === "ajuste" && canAdjustStock && loteAjusteId && (
+        <Card className="space-y-3">
+          <CardTitle>
+            Ajuste del lote {lotes.find((lote) => lote.id === loteAjusteId)?.lote || "sin lote"}
+          </CardTitle>
+          <p className="text-sm text-stone-500">
+            {lotes.find((lote) => lote.id === loteAjusteId)?.productos?.nombre ?? "Insumo"}
+            {" · "}
+            disponibles {lotes.find((lote) => lote.id === loteAjusteId)?.cantidad_disponible ?? 0}.
+            Positivo suma y negativo resta.
+          </p>
+          <Input
+            type="number"
+            step="0.001"
+            placeholder="+/− cantidad"
+            value={loteAjusteQty}
+            onChange={(e) => setLoteAjusteQty(e.target.value)}
+          />
+          <Input
+            placeholder="Motivo"
+            value={loteAjusteNotas}
+            onChange={(e) => setLoteAjusteNotas(e.target.value)}
+          />
+          <div className="flex gap-2">
+            <Button onClick={() => void ajustarLote()}>Aplicar</Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setLoteAjusteId(null);
+                setSeccion("lotes");
+              }}
+            >
+              Volver a lotes
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {seccion === "minimo" && minId && (
         <Card id="minimo" className="space-y-3">
           <CardTitle>Stock mínimo de {minNombre}</CardTitle>
           <p className="text-sm text-stone-500">
@@ -545,13 +626,20 @@ export function InventarioClient({
           />
           <div className="flex gap-2">
             <Button onClick={() => void guardarMinimo()}>Guardar</Button>
-            <Button variant="ghost" onClick={() => setMinId(null)}>
-              Cancelar
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setMinId(null);
+                setSeccion("productos");
+              }}
+            >
+              Volver a productos
             </Button>
           </div>
         </Card>
       )}
 
+      {seccion === "kardex" && (
       <Card id="kardex">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle>{kardexNombre ? `Kardex de ${kardexNombre}` : "Kardex reciente"}</CardTitle>
@@ -590,6 +678,7 @@ export function InventarioClient({
           )}
         </ul>
       </Card>
+      )}
     </div>
   );
 }
