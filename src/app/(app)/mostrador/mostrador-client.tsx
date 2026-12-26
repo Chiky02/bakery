@@ -17,17 +17,20 @@ import {
   saveCatalog,
   type OutboxItem,
 } from "@/lib/offline/store";
+import { loadTurnoAbierto, saveTurnoAbierto } from "@/lib/offline/turno";
+import { lineSubtotal } from "@/lib/venta-cantidad";
 
 export function MostradorClient({
   productos: initialProductos,
   panaderia,
-  turnoAbierto,
+  turnoAbierto: turnoInicial,
 }: {
   productos: Producto[];
   panaderia: Pick<Panaderia, "id" | "imprimir_ticket_venta">;
   turnoAbierto: boolean;
 }) {
   const online = useOnlineStatus();
+  const [turnoAbierto, setTurnoAbierto] = useState(turnoInicial);
   const [productos, setProductos] = useState<Producto[]>(initialProductos);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [search, setSearch] = useState("");
@@ -55,6 +58,15 @@ export function MostradorClient({
       void saveCatalog(panaderia.id, initialProductos);
     }
   }, [initialProductos, panaderia.id]);
+
+  useEffect(() => {
+    if (online) {
+      setTurnoAbierto(turnoInicial);
+      saveTurnoAbierto(panaderia.id, turnoInicial);
+      return;
+    }
+    setTurnoAbierto(turnoInicial || loadTurnoAbierto(panaderia.id));
+  }, [online, turnoInicial, panaderia.id]);
 
   useEffect(() => {
     if (initialProductos.length > 0) return;
@@ -101,7 +113,11 @@ export function MostradorClient({
   function updateQty(id: string, delta: number) {
     setCart((prev) =>
       prev
-        .map((i) => (i.producto.id === id ? { ...i, cantidad: i.cantidad + delta } : i))
+        .map((i) =>
+          i.producto.id === id
+            ? { ...i, cantidad: Math.round((i.cantidad + delta) * 1000) / 1000 }
+            : i,
+        )
         .filter((i) => i.cantidad > 0),
     );
   }
@@ -171,7 +187,7 @@ export function MostradorClient({
       nombre: i.producto.nombre,
       cantidad: i.cantidad,
       precio: i.producto.precio,
-      subtotal: i.producto.precio * i.cantidad,
+      subtotal: lineSubtotal(i.producto.precio, i.cantidad),
     }));
     const clientRequestId = newClientRequestId();
 

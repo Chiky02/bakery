@@ -10,6 +10,12 @@ import {
 import { readImpersonation } from "@/lib/impersonate";
 import { getServiceClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import {
+  OFFLINE_SESSION_COOKIE,
+  hasSupabaseAuthCookie,
+  parseOfflineSession,
+} from "@/lib/offline-session";
 
 /** Deduped per request: layout + page share the same Auth roundtrip. */
 export const getAuthUser = cache(async () => {
@@ -200,14 +206,20 @@ export const getSessionContext = cache(async (): Promise<SessionContext | null> 
   };
 });
 
+async function readOfflineBakeryContext(): Promise<SessionContext | null> {
+  const store = await cookies();
+  if (!hasSupabaseAuthCookie(store.getAll())) return null;
+  return parseOfflineSession(store.get(OFFLINE_SESSION_COOKIE)?.value);
+}
+
 export async function requireBakeryContext(): Promise<SessionContext> {
   const ctx = await getSessionContext();
-  if (!ctx) {
-    const profile = await getSessionProfile();
-    if (!profile) redirect("/login");
-    redirect("/panaderias");
-  }
-  return ctx;
+  if (ctx) return ctx;
+  const offline = await readOfflineBakeryContext();
+  if (offline) return offline;
+  const profile = await getSessionProfile();
+  if (!profile) redirect("/login");
+  redirect("/panaderias");
 }
 
 /** Bloquea página si el rol/permisos no incluyen el módulo. */

@@ -111,7 +111,10 @@ export async function POST(
   const inserts = [];
   for (const item of rawItems) {
     if (!item?.producto_id || !isUuid(item.producto_id)) continue;
-    const qty = Math.min(30, Math.max(1, Math.floor(Number(item.cantidad) || 1)));
+    const rawQty = Number(item.cantidad);
+    const qty = Number.isFinite(rawQty) && rawQty > 0
+      ? Math.min(30, Math.round(rawQty * 1000) / 1000)
+      : 1;
 
     const { data: initialProducto, error: prodErr } = await supabase
       .from("productos")

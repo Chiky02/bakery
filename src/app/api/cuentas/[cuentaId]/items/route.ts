@@ -13,7 +13,11 @@ export async function POST(
   const body = await request.json();
   const { producto_id, origen = "mesero", cantidad = 1, client_request_id, estado: estadoCliente } =
     body;
-  const qty = Math.max(1, Number(cantidad) || 1);
+  const qtyRaw = Number(cantidad);
+  const qty = Number.isFinite(qtyRaw) && qtyRaw > 0 ? Math.round(qtyRaw * 1000) / 1000 : 0;
+  if (qty <= 0) {
+    return NextResponse.json({ error: "Cantidad inválida" }, { status: 400 });
+  }
   const requestId =
     typeof client_request_id === "string" &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(

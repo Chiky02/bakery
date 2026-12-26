@@ -1,14 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import { formatCOP } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Producto } from "@/types";
 import { Badge } from "@/components/ui/badge";
-import { Plus } from "lucide-react";
+import { Plus, Scale } from "lucide-react";
+import { WeightDialog } from "@/components/app/weight-dialog";
 
 /**
- * Catálogo POS: un toque = +1 (estándar en mostrador/mesero).
- * La cantidad se ajusta en la cuenta, no en la tarjeta.
+ * Catálogo POS: un toque = +1. Si el producto se vende por peso, pide la báscula.
  */
 export function ProductGrid({
   productos,
@@ -19,6 +20,7 @@ export function ProductGrid({
   onSelect: (p: Producto, cantidad: number) => void;
   compact?: boolean;
 }) {
+  const [pesoProducto, setPesoProducto] = useState<Producto | null>(null);
   const byCategory = productos.reduce<Record<string, Producto[]>>((acc, p) => {
     const cat = p.categorias?.nombre ?? "Sin categoría";
     (acc[cat] ??= []).push(p);
@@ -26,6 +28,7 @@ export function ProductGrid({
   }, {});
 
   return (
+    <>
     <div className="space-y-6">
       {Object.entries(byCategory).map(([cat, items]) => (
         <section key={cat}>
@@ -45,7 +48,7 @@ export function ProductGrid({
                 key={p.id}
                 type="button"
                 disabled={!p.disponible}
-                onClick={() => onSelect(p, 1)}
+                onClick={() => (p.venta_por_peso ? setPesoProducto(p) : onSelect(p, 1))}
                 className={cn(
                   "min-h-[5.5rem] rounded-xl border p-3 text-left transition active:scale-[0.98]",
                   p.disponible
@@ -59,16 +62,34 @@ export function ProductGrid({
                     <Badge color="danger">Agotado</Badge>
                   ) : (
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800">
-                      <Plus className="h-4 w-4" aria-hidden />
+                      {p.venta_por_peso ? (
+                        <Scale className="h-4 w-4" aria-hidden />
+                      ) : (
+                        <Plus className="h-4 w-4" aria-hidden />
+                      )}
                     </span>
                   )}
                 </div>
-                <p className="mt-2 text-sm font-semibold text-orange-700">{formatCOP(p.precio)}</p>
+                <p className="mt-2 text-sm font-semibold text-orange-700">
+                  {formatCOP(p.precio)}
+                  {p.venta_por_peso ? ` / ${p.unidad_peso === "lb" ? "lb" : "kg"}` : ""}
+                </p>
               </button>
             ))}
           </div>
         </section>
       ))}
     </div>
+    {pesoProducto && (
+      <WeightDialog
+        producto={pesoProducto}
+        onCancel={() => setPesoProducto(null)}
+        onConfirm={(peso) => {
+          onSelect(pesoProducto, peso);
+          setPesoProducto(null);
+        }}
+      />
+    )}
+    </>
   );
 }

@@ -7,7 +7,9 @@
 - PostgreSQL/Supabase: datos multitenant, RLS, inventario y RPC transaccionales.
 - OCR externo opcional: OpenAI o Gemini para recepciones.
 - Hub local opcional: cola de cocina en cada equipo.
-- PWA/offline: ventas pendientes y catálogo local para mostrador.
+- PWA/offline: caché de pantallas ya visitadas, sesión local y ventas pendientes. Sin red no se redirige al login.
+- Venta por peso: `productos.venta_por_peso` y cantidad decimal.
+- Mayorista y cartera: pedidos con reserva de stock, despacho y saldo del cliente.
 
 ## Límites de responsabilidad
 

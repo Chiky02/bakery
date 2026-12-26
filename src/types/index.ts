@@ -143,6 +143,10 @@ export type Producto = {
   producible?: boolean;
   /** El pedido de este producto entra a cocina (platos). Gaseosas y pan ya listo no. */
   pasa_cocina?: boolean;
+  /** Precio por kg o lb; en mostrador y mesas se pide el peso. */
+  venta_por_peso?: boolean;
+  unidad_peso?: "kg" | "lb";
+  stock_reservado?: number;
   categorias?: Categoria;
 };
 
@@ -156,8 +160,51 @@ export type Cliente = {
   direccion?: string | null;
   notas?: string | null;
   activo?: boolean;
+  tipo?: "mostrador" | "mayorista";
+  cupo_credito?: number;
+  saldo_cartera?: number;
+  descuento_pct?: number;
   created_at?: string;
   updated_at?: string;
+};
+
+export type PedidoMayoristaEstado = "borrador" | "confirmado" | "despachado" | "cancelado";
+
+export type PedidoMayoristaItem = {
+  id: string;
+  pedido_id: string;
+  producto_id: string;
+  nombre: string;
+  cantidad: number;
+  precio: number;
+  subtotal: number;
+};
+
+export type PedidoMayorista = {
+  id: string;
+  panaderia_id: string;
+  cliente_id: string;
+  estado: PedidoMayoristaEstado;
+  fecha_entrega?: string | null;
+  notas?: string | null;
+  total: number;
+  a_credito: boolean;
+  created_at: string;
+  clientes?: Pick<Cliente, "id" | "nombre" | "cupo_credito" | "saldo_cartera">;
+  pedido_mayorista_items?: PedidoMayoristaItem[];
+};
+
+export type CarteraMovimiento = {
+  id: string;
+  panaderia_id: string;
+  cliente_id: string;
+  tipo: "cargo" | "abono";
+  monto: number;
+  saldo_despues: number;
+  pedido_id?: string | null;
+  medio_pago?: string | null;
+  notas?: string | null;
+  created_at: string;
 };
 
 export type Mesa = {

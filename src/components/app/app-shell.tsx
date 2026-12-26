@@ -224,6 +224,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setLoggingOut(true);
     const supabase = createClient();
     await supabase.auth.signOut();
+    document.cookie = "sissa-offline-ctx=; path=/; max-age=0";
+    try {
+      localStorage.removeItem("sissa-offline-ctx");
+    } catch {
+      /* ignore */
+    }
     setLogoutOpen(false);
     router.push("/login");
     router.refresh();

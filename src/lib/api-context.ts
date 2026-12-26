@@ -2,6 +2,12 @@ import { createClient } from "@/lib/supabase/server";
 import type { SessionContext } from "@/types";
 import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/auth";
+import { cookies } from "next/headers";
+import {
+  OFFLINE_SESSION_COOKIE,
+  hasSupabaseAuthCookie,
+  parseOfflineSession,
+} from "@/lib/offline-session";
 import { canAccess, FEATURE_PERMISOS, hasPermiso } from "@/lib/permissions";
 
 export async function requireApiContext(): Promise<
@@ -9,10 +15,15 @@ export async function requireApiContext(): Promise<
 > {
   const supabase = await createClient();
   const ctx = await getSessionContext();
-  if (!ctx) {
+  if (ctx) return { ctx, supabase };
+  const store = await cookies();
+  const offline = hasSupabaseAuthCookie(store.getAll())
+    ? parseOfflineSession(store.get(OFFLINE_SESSION_COOKIE)?.value)
+    : null;
+  if (!offline) {
     return NextResponse.json({ error: "Sin panadería activa" }, { status: 401 });
   }
-  return { ctx, supabase };
+  return { ctx: offline, supabase };
 }
 
 /** Exige permiso de módulo (misma clave que el menú). */

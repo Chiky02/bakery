@@ -6,6 +6,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { ProductGrid } from "@/components/app/product-grid";
 import { formatCOP } from "@/lib/format";
+import { formatCantidad, lineSubtotal } from "@/lib/venta-cantidad";
 import { loadVentaProductos } from "@/lib/productos";
 import { SIN_TURNO_CAJA_MSG } from "@/lib/turno-caja-messages";
 import { useBakeryId } from "@/lib/use-bakery-id";
@@ -217,7 +218,7 @@ export default function MesaDetailPage() {
     })();
   }, [panaderiaId]);
 
-  const total = items.reduce((s, i) => s + i.precio_al_momento * i.cantidad, 0);
+  const total = items.reduce((s, i) => s + lineSubtotal(i.precio_al_momento, i.cantidad), 0);
   const filtered = productos.filter(
     (p) =>
       p.nombre.toLowerCase().includes(search.toLowerCase()) ||
@@ -239,7 +240,9 @@ export default function MesaDetailPage() {
 
   async function addProducto(producto: Producto, cantidad: number) {
     if (!cuentaId) return;
-    const qty = Math.max(1, cantidad);
+    const qty = producto.venta_por_peso
+      ? Math.round(Math.max(0.001, cantidad) * 1000) / 1000
+      : Math.max(1, cantidad);
     const existing = items.find(
       (i) =>
         i.producto_id === producto.id &&
@@ -590,22 +593,38 @@ export default function MesaDetailPage() {
                   className="rounded-lg border p-2.5"
                   disabled={item.id.startsWith("temp-")}
                   aria-label="Quitar uno"
-                  onClick={() => setCantidad(item.id, item.cantidad - 1)}
+                  onClick={() =>
+                    setCantidad(
+                      item.id,
+                      item.cantidad - (item.productos?.venta_por_peso ? 0.05 : 1),
+                    )
+                  }
                 >
                   <Minus className="h-3.5 w-3.5" />
                 </button>
-                <span className="min-w-6 text-center font-medium">{item.cantidad}</span>
+                <span className="min-w-6 text-center font-medium">
+                  {formatCantidad(
+                    item.cantidad,
+                    item.productos?.venta_por_peso,
+                    item.productos?.unidad_peso === "lb" ? "lb" : "kg",
+                  )}
+                </span>
                 <button
                   type="button"
                   className="rounded-lg border p-2.5"
                   disabled={item.id.startsWith("temp-")}
                   aria-label="Agregar uno"
-                  onClick={() => setCantidad(item.id, item.cantidad + 1)}
+                  onClick={() =>
+                    setCantidad(
+                      item.id,
+                      item.cantidad + (item.productos?.venta_por_peso ? 0.05 : 1),
+                    )
+                  }
                 >
                   <Plus className="h-3.5 w-3.5" />
                 </button>
               </div>
-              <span>{formatCOP(item.precio_al_momento * item.cantidad)}</span>
+              <span>{formatCOP(lineSubtotal(item.precio_al_momento, item.cantidad))}</span>
             </div>
             {subCuentas.length > 0 && (
               <select
@@ -642,7 +661,7 @@ export default function MesaDetailPage() {
       {subCuentas.map((s) => {
         const subTotal = items
           .filter((i) => i.sub_cuenta_id === s.id)
-          .reduce((sum, i) => sum + i.precio_al_momento * i.cantidad, 0);
+          .reduce((sum, i) => sum + lineSubtotal(i.precio_al_momento, i.cantidad), 0);
         return (
           <div key={s.id} className="mt-2 flex justify-between text-sm">
             <span>{s.etiqueta}</span>

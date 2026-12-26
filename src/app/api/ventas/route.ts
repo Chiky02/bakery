@@ -3,6 +3,7 @@ import { requireApiFeature } from "@/lib/api-context";
 import { getTurnoAbiertoId, sinTurnoCajaResponse } from "@/lib/turno-caja";
 import { resolvePagoDesglose } from "@/lib/pago-split";
 import { z } from "zod";
+import { lineSubtotal, normalizeSaleQty, stockDisponible } from "@/lib/venta-cantidad";
 
 const itemSchema = z.object({
   producto_id: z.string().uuid(),
@@ -39,11 +40,25 @@ export async function POST(request: Request) {
     }
 
     const ids = body.detalle.map((d) => d.producto_id);
-    const { data: productos } = await supabase
+    const first = await supabase
       .from("productos")
-      .select("id, nombre, precio, disponible, tipo, stock, control_stock")
+      .select("id, nombre, precio, disponible, tipo, stock, stock_reservado, control_stock, venta_por_peso")
       .eq("panaderia_id", ctx.panaderia.id)
       .in("id", ids);
+    let productos = first.data;
+    const prodErr = first.error;
+    if (prodErr && /venta_por_peso|stock_reservado|column|schema cache/i.test(prodErr.message)) {
+      const fallback = await supabase
+        .from("productos")
+        .select("id, nombre, precio, disponible, tipo, stock, control_stock")
+        .eq("panaderia_id", ctx.panaderia.id)
+        .in("id", ids);
+      productos = (fallback.data ?? []).map((p) => ({
+        ...p,
+        stock_reservado: 0,
+        venta_por_peso: false,
+      }));
+    }
 
     const byId = new Map((productos ?? []).map((p) => [p.id, p]));
     const detalleRpc: { producto_id: string; cantidad: number }[] = [];
@@ -54,14 +69,20 @@ export async function POST(request: Request) {
       if (!p || !p.disponible || (p.tipo ?? "venta") === "materia_prima") {
         return NextResponse.json({ error: "Producto no disponible" }, { status: 400 });
       }
-      const qty = Math.max(1, Math.floor(line.cantidad));
-      if (p.control_stock && Number(p.stock ?? 0) < qty) {
+      const qty = normalizeSaleQty(line.cantidad, !!p.venta_por_peso);
+      if (qty == null) {
+        return NextResponse.json(
+          { error: p.venta_por_peso ? `Indica el peso de ${p.nombre}` : "Cantidad inválida" },
+          { status: 400 },
+        );
+      }
+      if (p.control_stock && stockDisponible(p.stock, p.stock_reservado) < qty) {
         return NextResponse.json(
           { error: `Stock insuficiente para ${p.nombre}` },
           { status: 409 },
         );
       }
-      totalPreview += Number(p.precio) * qty;
+      totalPreview += lineSubtotal(Number(p.precio), qty);
       detalleRpc.push({ producto_id: p.id, cantidad: qty });
     }
 
@@ -161,7 +182,7 @@ async function legacyVenta(
       nombre: p.nombre,
       cantidad: d.cantidad,
       precio: Number(p.precio),
-      subtotal: Number(p.precio) * d.cantidad,
+      subtotal: lineSubtotal(Number(p.precio), d.cantidad),
     };
   });
   const total = detalle.reduce((s, d) => s + d.subtotal, 0);

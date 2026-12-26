@@ -21,6 +21,8 @@ import {
   Contact,
   Boxes,
   ScrollText,
+  ClipboardList,
+  HandCoins,
 } from "lucide-react";
 
 export const ROLE_LABELS: Record<UserRole, string> = {
@@ -170,6 +172,36 @@ export const FEATURE_PERMISOS: FeaturePermiso[] = [
     href: "/clientes",
     icon: Contact,
     defaultRoles: OPS_CLIENTES,
+    nav: false,
+  },
+  {
+    key: "pedidos",
+    label: "Mayorista",
+    href: "/pedidos",
+    icon: ClipboardList,
+    defaultRoles: ["dueno", "admin", "mostrador", "caja"],
+  },
+  {
+    key: "pedidos_crear",
+    label: "Mayorista · Crear",
+    href: "/pedidos",
+    icon: ClipboardList,
+    defaultRoles: ["dueno", "admin", "mostrador", "caja"],
+    nav: false,
+  },
+  {
+    key: "cartera",
+    label: "Cartera",
+    href: "/cartera",
+    icon: HandCoins,
+    defaultRoles: ["dueno", "admin", "caja", "mostrador"],
+  },
+  {
+    key: "cartera_cobrar",
+    label: "Cartera · Abonar",
+    href: "/cartera",
+    icon: HandCoins,
+    defaultRoles: ["dueno", "admin", "caja"],
     nav: false,
   },
   {

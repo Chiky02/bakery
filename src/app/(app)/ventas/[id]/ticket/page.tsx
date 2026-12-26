@@ -1,6 +1,7 @@
 import { requireBakeryContext } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { formatCOP, formatDateTime } from "@/lib/format";
+import { formatCantidad } from "@/lib/venta-cantidad";
 import { bakeryDisplayName } from "@/lib/brand";
 import { PrintActions } from "@/app/(app)/facturas/[id]/print-actions";
 import { notFound } from "next/navigation";
@@ -10,6 +11,8 @@ type Detalle = {
   cantidad: number;
   precio: number;
   subtotal?: number;
+  venta_por_peso?: boolean;
+  unidad_peso?: string;
 };
 
 export default async function TicketVentaPage({
@@ -64,10 +67,13 @@ export default async function TicketVentaPage({
                 <td className="py-1.5 pr-2">
                   <p className="font-medium leading-tight">{line.nombre}</p>
                   <p className="text-[11px] text-stone-400">
-                    {formatCOP(line.precio)} c/u
+                    {formatCOP(line.precio)}
+                    {line.venta_por_peso ? ` / ${line.unidad_peso === "lb" ? "lb" : "kg"}` : " c/u"}
                   </p>
                 </td>
-                <td className="py-1.5 text-right tabular-nums">{line.cantidad}</td>
+                <td className="py-1.5 text-right tabular-nums">
+                  {formatCantidad(line.cantidad, line.venta_por_peso, line.unidad_peso === "lb" ? "lb" : "kg")}
+                </td>
                 <td className="py-1.5 text-right tabular-nums">
                   {formatCOP(line.subtotal ?? line.precio * line.cantidad)}
                 </td>

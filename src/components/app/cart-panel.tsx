@@ -2,6 +2,7 @@
 
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { formatCOP } from "@/lib/format";
+import { formatCantidad, lineSubtotal } from "@/lib/venta-cantidad";
 import type { CartItem, MedioPago } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -53,23 +54,36 @@ function CartItemsList({
         >
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">{item.producto.nombre}</p>
-            <p className="text-xs text-stone-500">{formatCOP(item.producto.precio)} c/u</p>
+            <p className="text-xs text-stone-500">
+              {formatCOP(item.producto.precio)}
+              {item.producto.venta_por_peso
+                ? ` / ${item.producto.unidad_peso === "lb" ? "lb" : "kg"}`
+                : " c/u"}
+              {" · "}
+              {formatCOP(lineSubtotal(item.producto.precio, item.cantidad))}
+            </p>
           </div>
           <div className="flex items-center justify-end gap-1">
             <Button
               size="sm"
               variant="secondary"
               className="min-w-10 px-0"
-              onClick={() => onUpdateQty(item.producto.id, -1)}
+              onClick={() => onUpdateQty(item.producto.id, item.producto.venta_por_peso ? -0.05 : -1)}
             >
               −
             </Button>
-            <span className="w-6 text-center text-sm font-semibold tabular-nums">{item.cantidad}</span>
+            <span className="min-w-12 text-center text-sm font-semibold tabular-nums">
+              {formatCantidad(
+                item.cantidad,
+                item.producto.venta_por_peso,
+                item.producto.unidad_peso === "lb" ? "lb" : "kg",
+              )}
+            </span>
             <Button
               size="sm"
               variant="secondary"
               className="min-w-10 px-0"
-              onClick={() => onUpdateQty(item.producto.id, 1)}
+              onClick={() => onUpdateQty(item.producto.id, item.producto.venta_por_peso ? 0.05 : 1)}
             >
               +
             </Button>
@@ -162,7 +176,7 @@ export function CartPanel({
   message?: string;
   extra?: ReactNode;
 }) {
-  const total = items.reduce((s, i) => s + i.producto.precio * i.cantidad, 0);
+  const total = items.reduce((s, i) => s + lineSubtotal(i.producto.precio, i.cantidad), 0);
   const count = items.reduce((s, i) => s + i.cantidad, 0);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [recibido, setRecibido] = useState("");

@@ -142,13 +142,25 @@ export async function POST(
   const controlById = new Map<string, boolean>();
   const stockById = new Map<string, number>();
   if (productIds.length > 0) {
-    const { data: prods } = await supabase
+    const first = await supabase
       .from("productos")
-      .select("id, control_stock, stock, nombre")
+      .select("id, control_stock, stock, stock_reservado, nombre")
       .in("id", productIds);
+    let prods = first.data;
+    const prodErr = first.error;
+    if (prodErr && /stock_reservado|column|schema cache/i.test(prodErr.message)) {
+      const fallback = await supabase
+        .from("productos")
+        .select("id, control_stock, stock, nombre")
+        .in("id", productIds);
+      prods = (fallback.data ?? []).map((p) => ({ ...p, stock_reservado: 0 }));
+    }
     for (const p of prods ?? []) {
       controlById.set(p.id, !!p.control_stock);
-      stockById.set(p.id, Number(p.stock) || 0);
+      stockById.set(
+        p.id,
+        Math.max(0, (Number(p.stock) || 0) - (Number((p as { stock_reservado?: number }).stock_reservado) || 0)),
+      );
     }
   }
 

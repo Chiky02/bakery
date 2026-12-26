@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { hasSupabaseAuthCookie, isAuthNetworkError } from "@/lib/offline-session";
 
 function readEnv(name: string) {
   return process.env[name]?.trim().replace(/^["']|["']$/g, "") ?? "";
@@ -39,14 +40,24 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  let user = null as Awaited<ReturnType<typeof supabase.auth.getUser>>["data"]["user"];
+  let authError: { message?: string; name?: string } | null = null;
+  try {
+    const result = await supabase.auth.getUser();
+    user = result.data.user;
+    authError = result.error;
+  } catch (e) {
+    authError = { message: e instanceof Error ? e.message : "network", name: "AuthRetryableFetchError" };
+  }
 
   const path = request.nextUrl.pathname;
   const isPublic =
     path === "/" ||
     path === "/login" ||
+    path === "/offline" ||
+    path === "/offline.html" ||
+    path === "/sw.js" ||
+    path === "/manifest.webmanifest" ||
     path === "/encargar" ||
     path === "/aceptar-terminos" ||
     path.startsWith("/qr") ||
@@ -54,7 +65,10 @@ export async function updateSession(request: NextRequest) {
     path.startsWith("/api/qr") ||
     path.startsWith("/api/public");
 
-  if (!user && !isPublic && !path.startsWith("/api/auth")) {
+  const sessionCookie = hasSupabaseAuthCookie(request.cookies.getAll());
+  const offlineSession = !user && sessionCookie && isAuthNetworkError(authError);
+
+  if (!user && !offlineSession && !isPublic && !path.startsWith("/api/auth")) {
     if (path.startsWith("/api")) {
       return NextResponse.json({ error: "No autenticado" }, { status: 401 });
     }

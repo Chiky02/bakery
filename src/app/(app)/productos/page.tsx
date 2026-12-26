@@ -38,6 +38,8 @@ type ProductForm = {
   unidad_base: string;
   rendimiento_por_unidad: string;
   merma_porcentaje: string;
+  venta_por_peso: boolean;
+  unidad_peso: "kg" | "lb";
 };
 
 const emptyProduct = (categoriaId = ""): ProductForm => ({
@@ -57,6 +59,8 @@ const emptyProduct = (categoriaId = ""): ProductForm => ({
   unidad_base: "",
   rendimiento_por_unidad: "",
   merma_porcentaje: "",
+  venta_por_peso: false,
+  unidad_peso: "kg",
 });
 
 const selectClass =
@@ -181,6 +185,8 @@ export default function ProductosPage() {
       merma_porcentaje: form.producible
         ? Math.min(100, Math.max(0, Number(form.merma_porcentaje) || 0))
         : 0,
+      venta_por_peso: form.venta_por_peso,
+      unidad_peso: form.unidad_peso,
       tipo: "venta" as const,
       updated_at: new Date().toISOString(),
     };
@@ -210,6 +216,8 @@ export default function ProductosPage() {
           res.error.message.includes("unidad_base") ||
           res.error.message.includes("rendimiento_por_unidad") ||
           res.error.message.includes("merma_porcentaje") ||
+          res.error.message.includes("venta_por_peso") ||
+          res.error.message.includes("unidad_peso") ||
           res.error.message.includes("stock"))
       ) {
         const {
@@ -223,6 +231,8 @@ export default function ProductosPage() {
           unidad_base: _unidadBase,
           rendimiento_por_unidad: _rendimiento,
           merma_porcentaje: _merma,
+          venta_por_peso: _peso,
+          unidad_peso: _unidadPeso,
           ...without
         } = data;
         const res2 =
@@ -291,6 +301,8 @@ export default function ProductosPage() {
       unidad_base: p.unidad_base ? normalizeUnidad(p.unidad_base) : "",
       rendimiento_por_unidad: p.rendimiento_por_unidad == null ? "" : String(p.rendimiento_por_unidad),
       merma_porcentaje: p.merma_porcentaje == null ? "" : String(p.merma_porcentaje),
+      venta_por_peso: !!p.venta_por_peso,
+      unidad_peso: p.unidad_peso === "lb" ? "lb" : "kg",
     });
     setTab("crear");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -649,6 +661,32 @@ export default function ProductosPage() {
               />
               Disponible
             </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={form.venta_por_peso}
+                onChange={(e) => setForm({ ...form, venta_por_peso: e.target.checked })}
+              />
+              Se vende por peso (báscula)
+            </label>
+            {form.venta_por_peso && (
+              <div>
+                <label className="mb-1 block text-sm font-medium">Unidad de peso</label>
+                <select
+                  className={selectClass}
+                  value={form.unidad_peso}
+                  onChange={(e) =>
+                    setForm({ ...form, unidad_peso: e.target.value === "lb" ? "lb" : "kg" })
+                  }
+                >
+                  <option value="kg">Kilogramo (kg)</option>
+                  <option value="lb">Libra (lb)</option>
+                </select>
+                <p className="mt-1 text-xs text-stone-500">
+                  El precio de venta es por {form.unidad_peso}. En mostrador se pide el peso.
+                </p>
+              </div>
+            )}
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
