@@ -60,6 +60,8 @@ export function InventarioClient({
   const [minVal, setMinVal] = useState("");
   const [movs, setMovs] = useState<Mov[]>([]);
   const [kardexProducto, setKardexProducto] = useState("");
+  const [kardexNombre, setKardexNombre] = useState("");
+  const [minNombre, setMinNombre] = useState("");
   const [lotes, setLotes] = useState<Lote[]>([]);
   const [loteAjusteId, setLoteAjusteId] = useState<string | null>(null);
   const [loteAjusteQty, setLoteAjusteQty] = useState("");
@@ -130,12 +132,24 @@ export function InventarioClient({
   const loadLotes = useCallback(async () => {
     if (!panaderiaId) return;
     const supabase = createClient();
-    const { data, error } = await supabase
-      .from("insumo_lotes")
-      .select("*, productos(nombre), proveedores(nombre)")
-      .eq("panaderia_id", panaderiaId)
-      .gt("cantidad_disponible", 0)
-      .order("fecha_vencimiento", { ascending: true, nullsFirst: false });
+    const lotesQuery = () =>
+      supabase
+        .from("insumo_lotes")
+        .select("*, productos(nombre), proveedores(nombre)")
+        .eq("panaderia_id", panaderiaId)
+        .gt("cantidad_disponible", 0)
+        .order("fecha_vencimiento", { ascending: true, nullsFirst: false });
+    let { data, error } = await lotesQuery();
+    if (error && /proveedores/i.test(error.message)) {
+      const retry = await supabase
+        .from("insumo_lotes")
+        .select("*, productos(nombre)")
+        .eq("panaderia_id", panaderiaId)
+        .gt("cantidad_disponible", 0)
+        .order("fecha_vencimiento", { ascending: true, nullsFirst: false });
+      data = retry.data;
+      error = retry.error;
+    }
     if (error) {
       setMsg(`No se pudieron cargar los lotes: ${error.message}`);
       return;
@@ -433,7 +447,11 @@ export function InventarioClient({
                     variant="secondary"
                     onClick={() => {
                       setKardexProducto(p.id);
+                      setKardexNombre(p.nombre);
                       void loadKardex(p.id);
+                      window.setTimeout(() => {
+                        document.getElementById("kardex")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }, 0);
                     }}
                   >
                     Kardex
@@ -443,7 +461,11 @@ export function InventarioClient({
                     variant="secondary"
                     onClick={() => {
                       setMinId(p.id);
+                      setMinNombre(p.nombre);
                       setMinVal(String(p.stock_minimo ?? 0));
+                      window.setTimeout(() => {
+                        document.getElementById("minimo")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }, 0);
                     }}
                   >
                     Mínimo
@@ -509,8 +531,12 @@ export function InventarioClient({
       )}
 
       {minId && (
-        <Card className="space-y-3">
-          <CardTitle>Stock mínimo (alerta)</CardTitle>
+        <Card id="minimo" className="space-y-3">
+          <CardTitle>Stock mínimo de {minNombre}</CardTitle>
+          <p className="text-sm text-stone-500">
+            Cuando el stock quede en este número o por debajo, el producto aparece en la alerta.
+            Guardar el mínimo no cambia el stock.
+          </p>
           <Input
             type="text"
             inputMode="decimal"
@@ -526,14 +552,15 @@ export function InventarioClient({
         </Card>
       )}
 
-      <Card>
+      <Card id="kardex">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>Kardex reciente</CardTitle>
+          <CardTitle>{kardexNombre ? `Kardex de ${kardexNombre}` : "Kardex reciente"}</CardTitle>
           <Button
             size="sm"
             variant="secondary"
             onClick={() => {
               setKardexProducto("");
+              setKardexNombre("");
               void loadKardex();
             }}
           >
