@@ -13,10 +13,20 @@ import { Badge } from "@/components/ui/badge";
 import { CatalogImporter } from "@/components/app/catalog-importer";
 import { BarcodeScannerDialog } from "@/components/app/barcode-scanner-dialog";
 import { ArrowLeft, Camera, Pencil, Settings2, Trash2, Plus } from "lucide-react";
-import { formatCOP } from "@/lib/format";
+import { formatCOP, formatDate } from "@/lib/format";
 import Link from "next/link";
 
 const PAGE_SIZE = 20;
+
+type LoteAjuste = {
+  id: string;
+  lote: string | null;
+  fecha_vencimiento: string | null;
+  cantidad_disponible: number;
+};
+
+const selectClass =
+  "w-full min-w-0 rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base text-stone-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-200 sm:py-2 sm:text-sm";
 
 export default function InsumosPage() {
   const { panaderiaId } = useBakeryId();
@@ -39,13 +49,21 @@ export default function InsumosPage() {
   const [factorPresentacionBase, setFactorPresentacionBase] = useState("");
   const [loteControlado, setLoteControlado] = useState(false);
   const [stock, setStock] = useState("");
+  const [loteInicial, setLoteInicial] = useState("");
+  const [venceInicial, setVenceInicial] = useState("");
+  const [ajusteItem, setAjusteItem] = useState<Producto | null>(null);
+  const [ajusteSentido, setAjusteSentido] = useState<"sumar" | "restar">("sumar");
+  const [ajusteCantidad, setAjusteCantidad] = useState("");
+  const [ajusteMotivo, setAjusteMotivo] = useState("");
+  const [ajusteLoteId, setAjusteLoteId] = useState("");
+  const [lotesAjuste, setLotesAjuste] = useState<LoteAjuste[]>([]);
   const [unidades, setUnidades] = useState(() => resolveUnidades(panaderia.unidades_medida));
   const [mostrarUnidades, setMostrarUnidades] = useState(false);
   const [nuevaUnidad, setNuevaUnidad] = useState("");
   const [categoriaId, setCategoriaId] = useState("");
   const [editId, setEditId] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
-  const [tab, setTab] = useState<"listado" | "crear">(canList ? "listado" : "crear");
+  const [tab, setTab] = useState<"listado" | "crear" | "ajuste">(canList ? "listado" : "crear");
   const [page, setPage] = useState(1);
   const [escaneo, setEscaneo] = useState<13 | 14 | null>(null);
   const [busqueda, setBusqueda] = useState("");
@@ -141,9 +159,18 @@ export default function InsumosPage() {
         lote_controlado: loteControlado,
         orden: 0,
         control_stock: true,
-        stock: canAdjustStock ? Number(stock) || 0 : 0,
+        stock: 0,
       };
-      let { error } = await supabase.from("productos").insert(payload);
+      const stockInicial = canAdjustStock ? Number(stock) || 0 : 0;
+      if (stockInicial < 0) {
+        setMsg("El stock inicial no puede ser negativo");
+        return;
+      }
+      if (stockInicial > 0 && loteControlado && (!loteInicial.trim() || !venceInicial)) {
+        setMsg("Para el stock inicial indica el lote y el vencimiento");
+        return;
+      }
+      let { data: creado, error } = await supabase.from("productos").insert(payload).select("id").single();
       if (
         error &&
         /column|schema cache|Could not find/i.test(error.message) &&
@@ -159,13 +186,53 @@ export default function InsumosPage() {
           codigo_barras: payload.codigo_barras,
           orden: payload.orden,
         };
-        ({ error } = await supabase.from("productos").insert(without));
+        const retry = await supabase.from("productos").insert(without).select("id").single();
+        creado = retry.data;
+        error = retry.error;
       }
-      if (error) {
-        setMsg(error.message);
+      if (error || !creado) {
+        setMsg(error?.message ?? "No se pudo crear el insumo");
         return;
       }
-      setMsg("Insumo creado con control de stock");
+      if (stockInicial > 0) {
+        let loteId: string | null = null;
+        if (loteControlado) {
+          const { data: lote, error: loteError } = await supabase
+            .from("insumo_lotes")
+            .insert({
+              panaderia_id: panaderiaId,
+              insumo_id: creado.id,
+              lote: loteInicial.trim(),
+              fecha_vencimiento: venceInicial,
+              cantidad_inicial: 0,
+              cantidad_disponible: 0,
+            })
+            .select("id")
+            .single();
+          if (loteError || !lote) {
+            setMsg(loteError?.message ?? "El insumo se creó, pero no se pudo abrir el lote");
+            return;
+          }
+          loteId = lote.id;
+        }
+        const { error: stockError } = await supabase.rpc("ajustar_stock", {
+          p_producto: creado.id,
+          p_cantidad: stockInicial,
+          p_tipo: "entrada",
+          p_notas: "Stock inicial al crear el insumo",
+          p_referencia: loteId,
+          p_lote_id: loteId,
+        });
+        if (stockError) {
+          setMsg(stockError.message);
+          return;
+        }
+      }
+      setMsg(
+        stockInicial > 0
+          ? "Insumo creado. El stock inicial quedó en el kardex."
+          : "Insumo creado con control de stock",
+      );
     }
 
     setNombre("");
@@ -178,6 +245,8 @@ export default function InsumosPage() {
     setFactorPresentacionBase("");
     setLoteControlado(false);
     setStock("");
+    setLoteInicial("");
+    setVenceInicial("");
     setEditId(null);
     await load();
     if (canList) setTab("listado");
@@ -217,6 +286,8 @@ export default function InsumosPage() {
     setFactorPresentacionBase("");
     setLoteControlado(false);
     setStock("");
+    setLoteInicial("");
+    setVenceInicial("");
     setCategoriaId("");
     setMsg("");
     setTab("crear");
@@ -268,19 +339,63 @@ export default function InsumosPage() {
     await guardarUnidades(unidades.filter((item) => item !== unidad));
   }
 
-  async function ajustar(id: string, delta: number) {
-    if (!canAdjustStock) return;
+  async function abrirAjuste(item: Producto) {
+    if (!canAdjustStock || !panaderiaId) return;
+    setMsg("");
+    setAjusteItem(item);
+    setAjusteSentido("sumar");
+    setAjusteCantidad("");
+    setAjusteMotivo("");
+    setAjusteLoteId("");
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from("insumo_lotes")
+      .select("id, lote, fecha_vencimiento, cantidad_disponible")
+      .eq("panaderia_id", panaderiaId)
+      .eq("insumo_id", item.id)
+      .gt("cantidad_disponible", 0)
+      .order("fecha_vencimiento", { ascending: true, nullsFirst: false });
+    if (error) {
+      setMsg(error.message);
+      return;
+    }
+    setLotesAjuste((data as LoteAjuste[]) ?? []);
+    setTab("ajuste");
+  }
+
+  async function guardarAjuste() {
+    if (!canAdjustStock || !ajusteItem) return;
+    const cantidad = Number(ajusteCantidad.replace(",", "."));
+    if (!Number.isFinite(cantidad) || cantidad <= 0) {
+      setMsg("Indica cuántas unidades quieres sumar o restar");
+      return;
+    }
+    if (!ajusteMotivo.trim()) {
+      setMsg("Escribe el motivo del ajuste");
+      return;
+    }
+    if (lotesAjuste.length > 0 && !ajusteLoteId) {
+      setMsg("Elige el lote que vas a sumar o restar");
+      return;
+    }
+    const delta = ajusteSentido === "restar" ? -cantidad : cantidad;
     const supabase = createClient();
     const { error } = await supabase.rpc("ajustar_stock", {
-      p_producto: id,
+      p_producto: ajusteItem.id,
       p_cantidad: delta,
-      p_tipo: delta >= 0 ? "entrada" : "ajuste",
+      p_tipo: delta > 0 ? "entrada" : "ajuste",
+      p_notas: ajusteMotivo.trim(),
+      p_referencia: ajusteLoteId || null,
+      p_lote_id: ajusteLoteId || null,
     });
     if (error) {
       setMsg(error.message);
       return;
     }
-    load();
+    setAjusteItem(null);
+    setTab("listado");
+    setMsg("Ajuste guardado en el kardex");
+    await load();
   }
 
   async function borrar(id: string) {
@@ -298,7 +413,7 @@ export default function InsumosPage() {
           <h1 className="text-2xl font-bold">Materia prima</h1>
           <p className="text-sm text-stone-500">
             Harina, huevos, levadura, masa… No aparece en menú QR ni al mesero. Las recepciones
-            suman stock automáticamente.
+            suman stock. Para corregir una cantidad, usa Ajustar: queda el lote, el motivo y el kardex.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -536,13 +651,31 @@ export default function InsumosPage() {
               </p>
             )}
             {!editId && canAdjustStock && (
-              <Input
-                type="number"
-                step="0.001"
-                placeholder="Stock inicial"
-                value={stock}
-                onChange={(e) => setStock(e.target.value)}
-              />
+              <>
+                <Input
+                  type="number"
+                  step="0.001"
+                  min="0"
+                  placeholder="Stock inicial"
+                  value={stock}
+                  onChange={(e) => setStock(e.target.value)}
+                />
+                {loteControlado && Number(stock) > 0 && (
+                  <>
+                    <Input
+                      placeholder="Lote del stock inicial"
+                      value={loteInicial}
+                      onChange={(e) => setLoteInicial(e.target.value)}
+                    />
+                    <Input
+                      type="date"
+                      aria-label="Vencimiento del stock inicial"
+                      value={venceInicial}
+                      onChange={(e) => setVenceInicial(e.target.value)}
+                    />
+                  </>
+                )}
+              </>
             )}
             <select
               className="rounded-lg border px-3 py-2 text-sm"
@@ -579,6 +712,98 @@ export default function InsumosPage() {
         </Card>
       )}
 
+      {tab === "ajuste" && ajusteItem && canAdjustStock && (
+        <Card className="space-y-3">
+          <CardTitle>Ajuste de {ajusteItem.nombre}</CardTitle>
+          <p className="text-sm text-stone-500">
+            Ahora hay {ajusteItem.stock ?? 0} {ajusteItem.unidad_base ?? "unidad"}.
+            Elige si sumas o restas, escribe la cantidad y el motivo. El movimiento queda en el kardex.
+          </p>
+          {lotesAjuste.length > 0 ? (
+            <label className="block text-sm font-medium">
+              Lote
+              <select
+                className={`${selectClass} mt-1`}
+                value={ajusteLoteId}
+                onChange={(e) => setAjusteLoteId(e.target.value)}
+              >
+                <option value="">Elige el lote</option>
+                {lotesAjuste.map((lote) => (
+                  <option key={lote.id} value={lote.id}>
+                    {lote.lote || "Sin lote"}
+                    {lote.fecha_vencimiento
+                      ? ` · vence ${formatDate(`${lote.fecha_vencimiento}T12:00:00`)}`
+                      : ""}
+                    {` · quedan ${lote.cantidad_disponible}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className="text-sm text-stone-500">
+              Este insumo no tiene lotes con cantidad. El ajuste mueve el total y queda anotado en el kardex.
+            </p>
+          )}
+          <label className="block text-sm font-medium">
+            Qué quieres hacer
+            <select
+              className={`${selectClass} mt-1`}
+              value={ajusteSentido}
+              onChange={(e) => setAjusteSentido(e.target.value as "sumar" | "restar")}
+            >
+              <option value="sumar">Sumar unidades</option>
+              <option value="restar">Restar unidades</option>
+            </select>
+          </label>
+          <label className="block text-sm font-medium">
+            Cantidad
+            <Input
+              className="mt-1"
+              type="text"
+              inputMode="decimal"
+              placeholder="Ej. 2"
+              value={ajusteCantidad}
+              onChange={(e) => setAjusteCantidad(e.target.value.replace(",", "."))}
+            />
+          </label>
+          {(() => {
+            const cantidad = Number(ajusteCantidad.replace(",", "."));
+            if (!Number.isFinite(cantidad) || cantidad <= 0) return null;
+            const lote = lotesAjuste.find((item) => item.id === ajusteLoteId);
+            const base = lote ? Number(lote.cantidad_disponible) : Number(ajusteItem.stock ?? 0);
+            const despues = Math.round((base + (ajusteSentido === "restar" ? -cantidad : cantidad)) * 1000) / 1000;
+            return (
+              <p className="text-sm text-stone-700">
+                Después del ajuste {lote ? "ese lote" : "el stock"} queda en {despues}{" "}
+                {ajusteItem.unidad_base ?? "unidad"}.
+              </p>
+            );
+          })()}
+          <label className="block text-sm font-medium">
+            Motivo
+            <Input
+              className="mt-1"
+              placeholder="Ej. conteo, merma o devolución"
+              value={ajusteMotivo}
+              onChange={(e) => setAjusteMotivo(e.target.value)}
+            />
+          </label>
+          {msg && <p className="text-sm text-stone-500">{msg}</p>}
+          <div className="flex gap-2">
+            <Button onClick={() => void guardarAjuste()}>Guardar ajuste</Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setAjusteItem(null);
+                setTab("listado");
+              }}
+            >
+              Volver al listado
+            </Button>
+          </div>
+        </Card>
+      )}
+
       {tab === "listado" && canList && (
         <Card>
           <CardTitle>Inventario de insumos ({filtrados.length} de {items.length})</CardTitle>
@@ -600,7 +825,9 @@ export default function InsumosPage() {
               ))}
             </select>
           </div>
-          {msg && tab === "listado" && <p className="mt-2 text-sm text-stone-500">{msg}</p>}
+          {msg && (tab === "listado" || tab === "ajuste") && (
+            <p className="mt-2 text-sm text-stone-500">{msg}</p>
+          )}
           {filtrados.length === 0 && (
             <p className="mt-4 text-sm text-stone-500">Ningún insumo coincide con el filtro.</p>
           )}
@@ -637,7 +864,7 @@ export default function InsumosPage() {
                   <Badge color="info">Stock {i.stock ?? 0} {i.unidad_base ?? "unidad"}</Badge>
                   {i.lote_controlado && (
                     canInventario ? (
-                      <Link href="/inventario#lotes" className="text-xs font-medium text-orange-700 underline">
+                      <Link href="/inventario" className="text-xs font-medium text-orange-700 underline">
                         Lotes y vencimientos
                       </Link>
                     ) : (
@@ -645,14 +872,9 @@ export default function InsumosPage() {
                     )
                   )}
                   {canAdjustStock && (
-                    <>
-                      <Button size="sm" variant="secondary" onClick={() => ajustar(i.id, 1)}>
-                        +1
-                      </Button>
-                      <Button size="sm" variant="secondary" onClick={() => ajustar(i.id, -1)}>
-                        −1
-                      </Button>
-                    </>
+                    <Button size="sm" variant="secondary" onClick={() => void abrirAjuste(i)}>
+                      Ajustar
+                    </Button>
                   )}
                   {canCreate && (
                     <>

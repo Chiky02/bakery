@@ -169,7 +169,7 @@ export default function ProductosPage() {
       control_stock: form.control_stock || form.producible,
       producible: form.producible,
       pasa_cocina: form.pasa_cocina,
-      ...(form.id || !canAdjustStock ? {} : { stock: Number(form.stock) || 0 }),
+      ...(form.id || !canAdjustStock ? {} : { stock: 0 }),
       stock_minimo: Number(form.stock_minimo) || 0,
       orden: Number(form.orden) || 0,
       codigo_barras: form.codigo_barras.trim() || null,
@@ -185,6 +185,8 @@ export default function ProductosPage() {
       updated_at: new Date().toISOString(),
     };
 
+    let createdId: string | null = null;
+
     async function persist(
       op: "update" | "insert",
       data: typeof payload,
@@ -192,8 +194,11 @@ export default function ProductosPage() {
       const res =
         op === "update"
           ? await supabase.from("productos").update(data).eq("id", form.id!)
-          : await supabase.from("productos").insert(data);
-      if (!res.error) return null;
+          : await supabase.from("productos").insert(data).select("id").single();
+      if (!res.error) {
+        if (op === "insert") createdId = (res.data as { id?: string } | null)?.id ?? null;
+        return null;
+      }
       if (
         /column|schema cache|Could not find/i.test(res.error.message) &&
         (res.error.message.includes("encargable") ||
@@ -223,7 +228,10 @@ export default function ProductosPage() {
         const res2 =
           op === "update"
             ? await supabase.from("productos").update(without).eq("id", form.id!)
-            : await supabase.from("productos").insert(without);
+            : await supabase.from("productos").insert(without).select("id").single();
+        if (!res2.error && op === "insert") {
+          createdId = (res2.data as { id?: string } | null)?.id ?? null;
+        }
         return res2.error?.message ?? null;
       }
       return res.error.message;
@@ -235,30 +243,26 @@ export default function ProductosPage() {
         setError(errMsg);
         return;
       }
-      if (canAdjustStock) {
-        const prev = Number(productos.find((p) => p.id === form.id)?.stock ?? 0);
-        const next = Number(form.stock) || 0;
-        const delta = next - prev;
-        if (Math.abs(delta) > 0.0000001) {
-          const { error: stockErr } = await supabase.rpc("ajustar_stock", {
-            p_producto: form.id,
-            p_cantidad: delta,
-            p_tipo: "ajuste",
-            p_notas: "Ajuste desde productos",
-          });
-          if (stockErr) {
-            setError(stockErr.message);
-            await load();
-            return;
-          }
-        }
-      }
       setMsg("Producto actualizado");
     } else {
       const errMsg = await persist("insert", payload);
       if (errMsg) {
         setError(errMsg);
         return;
+      }
+      const stockInicial = canAdjustStock ? Number(form.stock) || 0 : 0;
+      if (createdId && stockInicial > 0) {
+        const { error: stockErr } = await supabase.rpc("ajustar_stock", {
+          p_producto: createdId,
+          p_cantidad: stockInicial,
+          p_tipo: "entrada",
+          p_notas: "Stock inicial al crear el producto",
+        });
+        if (stockErr) {
+          setError(stockErr.message);
+          await load();
+          return;
+        }
       }
       setMsg("Producto creado");
     }
@@ -753,10 +757,13 @@ export default function ProductosPage() {
                   step="0.001"
                   placeholder="Ej. 24"
                   value={form.stock}
+                  disabled={!!form.id}
                   onChange={(e) => setForm({ ...form, stock: e.target.value })}
                 />
                 <p className="mt-1 text-xs text-stone-500">
-                  Unidades disponibles ahora. Sube con producción o recepciones y baja al vender.
+                  {form.id
+                    ? "El stock no se cambia aquí. En Inventario usa Ajustar, con lote si existe y con motivo. El movimiento queda en el kardex."
+                    : "Stock inicial. Después, las correcciones se hacen en Inventario con un ajuste y un motivo."}
                 </p>
               </div>
             )}

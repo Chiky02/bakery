@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useBakery, useBakeryId } from "@/lib/use-bakery-id";
 import { hasPermiso } from "@/lib/permissions";
 import type { Producto } from "@/types";
-import { formatCOP, formatDateTime } from "@/lib/format";
+import { formatCOP, formatDate, formatDateTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -25,6 +25,7 @@ type Lote = {
   cantidad_inicial: number;
   cantidad_disponible: number;
   unidad_compra?: string | null;
+  created_at?: string | null;
   productos?: { nombre?: string } | null;
   proveedores?: { nombre?: string } | null;
 };
@@ -40,7 +41,37 @@ type Mov = {
   created_at: string;
   producto_id: string;
   productos?: { nombre?: string } | null;
+  profiles?: { nombre?: string } | { nombre?: string }[] | null;
 };
+
+function nombrePersona(profiles: Mov["profiles"]) {
+  if (!profiles) return "";
+  if (Array.isArray(profiles)) return profiles[0]?.nombre ?? "";
+  return profiles.nombre ?? "";
+}
+
+const TIPO_MOVIMIENTO: Record<string, string> = {
+  entrada: "Entrada",
+  salida: "Salida",
+  ajuste: "Ajuste",
+  venta: "Venta",
+  recepcion: "Recepción",
+  produccion: "Producción",
+  consumo: "Consumo",
+  anulacion: "Anulación",
+  produccion_anulacion: "Anulación de producción",
+  merma: "Merma",
+  devolucion: "Devolución",
+};
+
+const selectClass =
+  "w-full min-w-0 rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base text-stone-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-200 sm:py-2 sm:text-sm";
+
+function cantidadConSentido(sentido: "sumar" | "restar", texto: string) {
+  const n = Number(texto.replace(",", "."));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return sentido === "restar" ? -n : n;
+}
 
 export function InventarioClient({
   initialProductos,
@@ -59,7 +90,10 @@ export function InventarioClient({
   const [ajusteId, setAjusteId] = useState<string | null>(null);
   const [ajusteNombre, setAjusteNombre] = useState("");
   const [ajusteQty, setAjusteQty] = useState("");
+  const [ajusteSentido, setAjusteSentido] = useState<"sumar" | "restar">("sumar");
   const [ajusteNotas, setAjusteNotas] = useState("");
+  const [lotesProductoId, setLotesProductoId] = useState("");
+  const [lotesProductoNombre, setLotesProductoNombre] = useState("");
   const [minId, setMinId] = useState<string | null>(null);
   const [minVal, setMinVal] = useState("");
   const [movs, setMovs] = useState<Mov[]>([]);
@@ -93,16 +127,31 @@ export function InventarioClient({
     productosCurrentPage * PRODUCTOS_PAGE_SIZE,
   );
 
-  const lotesTotalPages = Math.max(1, Math.ceil(lotes.length / LOTES_PAGE_SIZE));
+  const lotesFiltrados = useMemo(() => {
+    if (!lotesProductoId) return lotes;
+    return lotes.filter((lote) => lote.insumo_id === lotesProductoId);
+  }, [lotes, lotesProductoId]);
+
+  const lotesTotalPages = Math.max(1, Math.ceil(lotesFiltrados.length / LOTES_PAGE_SIZE));
   const lotesCurrentPage = Math.min(lotesPage, lotesTotalPages);
-  const lotesPageItems = lotes.slice(
+  const lotesPageItems = lotesFiltrados.slice(
     (lotesCurrentPage - 1) * LOTES_PAGE_SIZE,
     lotesCurrentPage * LOTES_PAGE_SIZE,
   );
 
+  const lotesAgrupados = useMemo(() => {
+    const grupos = new Map<string, Lote[]>();
+    for (const lote of lotesPageItems) {
+      const lista = grupos.get(lote.insumo_id) ?? [];
+      lista.push(lote);
+      grupos.set(lote.insumo_id, lista);
+    }
+    return [...grupos.entries()];
+  }, [lotesPageItems]);
+
   useEffect(() => {
     setLotesPage(1);
-  }, [lotes.length]);
+  }, [lotesFiltrados.length, lotesProductoId]);
 
   const hoy = new Date(hoyMs).toISOString().slice(0, 10);
   const vencidos = lotes.filter((lote) => lote.fecha_vencimiento && lote.fecha_vencimiento < hoy).length;
@@ -164,15 +213,26 @@ export function InventarioClient({
   const loadKardex = useCallback(async (productoId?: string) => {
     if (!panaderiaId) return;
     const supabase = createClient();
-    let query = supabase
-      .from("stock_movimientos")
-      .select("id, tipo, cantidad, stock_despues, notas, created_at, producto_id, productos(nombre)")
-      .eq("panaderia_id", panaderiaId)
-      .order("created_at", { ascending: false })
-      .limit(50);
-    if (productoId) query = query.eq("producto_id", productoId);
-    const { data } = await query;
-    setMovs((data as Mov[]) ?? []);
+    const kardexQuery = (conPersona: boolean) => {
+      let query = supabase
+        .from("stock_movimientos")
+        .select(
+          conPersona
+            ? "id, tipo, cantidad, stock_despues, notas, created_at, producto_id, productos(nombre), profiles(nombre)"
+            : "id, tipo, cantidad, stock_despues, notas, created_at, producto_id, productos(nombre)",
+        )
+        .eq("panaderia_id", panaderiaId)
+        .order("created_at", { ascending: false })
+        .limit(50);
+      if (productoId) query = query.eq("producto_id", productoId);
+      return query;
+    };
+    let { data, error } = await kardexQuery(true);
+    if (error) {
+      const retry = await kardexQuery(false);
+      data = retry.data;
+    }
+    setMovs((data as unknown as Mov[]) ?? []);
   }, [panaderiaId]);
 
   useEffect(() => {
@@ -182,9 +242,13 @@ export function InventarioClient({
 
   async function aplicarAjuste() {
     if (!canAdjustStock || !ajusteId) return;
-    const qty = Number(ajusteQty);
-    if (!Number.isFinite(qty) || qty === 0) {
-      setMsg("Indica una cantidad distinta de 0 (+ entrada / − salida)");
+    const qty = cantidadConSentido(ajusteSentido, ajusteQty);
+    if (qty == null) {
+      setMsg("Indica cuántas unidades quieres sumar o restar");
+      return;
+    }
+    if (!ajusteNotas.trim()) {
+      setMsg("Escribe el motivo del ajuste");
       return;
     }
     const supabase = createClient();
@@ -192,7 +256,7 @@ export function InventarioClient({
       p_producto: ajusteId,
       p_cantidad: qty,
       p_tipo: qty > 0 ? "entrada" : "ajuste",
-      p_notas: ajusteNotas.trim() || "Ajuste inventario",
+      p_notas: ajusteNotas.trim(),
     });
     if (error) {
       setMsg(error.message);
@@ -209,9 +273,13 @@ export function InventarioClient({
 
   async function ajustarLote() {
     if (!canAdjustStock || !loteAjusteId) return;
-    const qty = Number(loteAjusteQty);
-    if (!Number.isFinite(qty) || qty === 0) {
-      setMsg("Indica una cantidad distinta de 0 para el lote");
+    const qty = cantidadConSentido(ajusteSentido, loteAjusteQty);
+    if (qty == null) {
+      setMsg("Indica cuántas unidades quieres sumar o restar en el lote");
+      return;
+    }
+    if (!loteAjusteNotas.trim()) {
+      setMsg("Escribe el motivo del ajuste");
       return;
     }
     const lote = lotes.find((item) => item.id === loteAjusteId);
@@ -222,7 +290,7 @@ export function InventarioClient({
       p_cantidad: qty,
       p_tipo: qty > 0 ? "entrada" : "ajuste",
       p_referencia: lote.id,
-      p_notas: loteAjusteNotas.trim() || "Ajuste por lote",
+      p_notas: loteAjusteNotas.trim(),
       p_lote_id: lote.id,
     });
     if (error) {
@@ -264,7 +332,7 @@ export function InventarioClient({
       <div>
         <h1 className="text-2xl font-bold">Inventario</h1>
         <p className="text-sm text-stone-500">
-          Stock controlado, alertas de mínimo y kardex de movimientos
+          Stock por producto y por lote, alertas de mínimo y kardex de movimientos
         </p>
       </div>
 
@@ -311,6 +379,10 @@ export function InventarioClient({
                 setKardexNombre("");
                 void loadKardex();
               }
+              if (tab.id === "lotes") {
+                setLotesProductoId("");
+                setLotesProductoNombre("");
+              }
               setSeccion(tab.id);
             }}
             className={
@@ -327,16 +399,54 @@ export function InventarioClient({
       {seccion === "lotes" && (
       <Card id="lotes" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>Lotes disponibles</CardTitle>
+          <CardTitle>
+            {lotesProductoNombre ? `Lotes de ${lotesProductoNombre}` : "Lotes disponibles"}
+          </CardTitle>
           <Badge color="info">FEFO por vencimiento</Badge>
         </div>
-        {lotes.length === 0 ? (
+        <p className="text-sm text-stone-500">
+          Cada lote muestra cuánto queda, cuándo llegó y cuándo vence. Si el stock y los lotes no cuadran, la diferencia aparece como cantidad sin lote.
+        </p>
+        {lotesProductoId && (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              setLotesProductoId("");
+              setLotesProductoNombre("");
+            }}
+          >
+            Ver todos los lotes
+          </Button>
+        )}
+        {lotesFiltrados.length === 0 ? (
           <p className="text-sm text-stone-500">
-            No hay lotes disponibles. Las recepciones con lote aparecerán aquí.
+            {lotesProductoId
+              ? "Este producto no tiene lotes con cantidad disponible. Si el stock se cargó sin recepción, queda solo el total del producto."
+              : "No hay lotes disponibles. Las recepciones con lote aparecerán aquí."}
           </p>
         ) : (
-          <ul className="divide-y">
-            {lotesPageItems.map((lote) => {
+          <div className="space-y-4">
+            {lotesAgrupados.map(([insumoId, grupo]) => {
+              const producto = productos.find((p) => p.id === insumoId);
+              const enLotes = lotes
+                .filter((lote) => lote.insumo_id === insumoId)
+                .reduce((suma, lote) => suma + Number(lote.cantidad_disponible || 0), 0);
+              const stock = Number(producto?.stock ?? enLotes);
+              const unidad = producto?.unidad_base || grupo[0]?.unidad_compra || "";
+              const sinLote = Math.round((stock - enLotes) * 1000) / 1000;
+              return (
+                <section key={insumoId} className="rounded-lg border border-stone-200 p-3">
+                  <p className="font-medium">{producto?.nombre ?? grupo[0]?.productos?.nombre ?? "Producto"}</p>
+                  <p className="text-xs text-stone-500">
+                    Stock {stock} {unidad}
+                    {" · "}
+                    en lotes {enLotes} {unidad}
+                    {sinLote !== 0 ? ` · sin lote ${sinLote} ${unidad}` : ""}
+                  </p>
+                  <ul className="mt-2 divide-y">
+            {grupo.map((lote) => {
               const vencido = lote.fecha_vencimiento
                 ? lote.fecha_vencimiento < new Date().toISOString().slice(0, 10)
                 : false;
@@ -356,7 +466,9 @@ export function InventarioClient({
                         {lote.codigo_barras_ean14 ? ` · EAN14 ${lote.codigo_barras_ean14}` : ""}
                       </p>
                       <p className="text-xs text-stone-500">
-                        Vence {lote.fecha_vencimiento || "sin fecha"}
+                        Llegó {lote.created_at ? formatDateTime(lote.created_at) : "sin fecha"}
+                        {" · "}
+                        Vence {lote.fecha_vencimiento ? formatDate(`${lote.fecha_vencimiento}T12:00:00`) : "sin fecha"}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -374,6 +486,7 @@ export function InventarioClient({
                             setLoteAjusteId(lote.id);
                             setLoteAjusteQty("");
                             setLoteAjusteNotas("");
+                            setAjusteSentido("sumar");
                             setSeccion("ajuste");
                           }}
                         >
@@ -385,12 +498,16 @@ export function InventarioClient({
                 </li>
               );
             })}
-          </ul>
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
         )}
         {lotesTotalPages > 1 && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
             <p className="text-xs text-stone-500">
-              Página {lotesCurrentPage} de {lotesTotalPages} · {lotes.length} lotes
+              Página {lotesCurrentPage} de {lotesTotalPages} · {lotesFiltrados.length} lotes
             </p>
             <div className="flex gap-2">
               <Button
@@ -473,6 +590,18 @@ export function InventarioClient({
                     variant="secondary"
                     onClick={() => {
                       setMsg("");
+                      setLotesProductoId(p.id);
+                      setLotesProductoNombre(p.nombre);
+                      setSeccion("lotes");
+                    }}
+                  >
+                    Lotes
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setMsg("");
                       setKardexProducto(p.id);
                       setKardexNombre(p.nombre);
                       void loadKardex(p.id);
@@ -499,11 +628,22 @@ export function InventarioClient({
                       size="sm"
                       onClick={() => {
                         setMsg("");
+                        const tieneLotes = lotes.some(
+                          (lote) => lote.insumo_id === p.id && Number(lote.cantidad_disponible) > 0,
+                        );
+                        if (tieneLotes) {
+                          setLotesProductoId(p.id);
+                          setLotesProductoNombre(p.nombre);
+                          setMsg("Este producto tiene lotes. Elige el lote para sumar o restar.");
+                          setSeccion("lotes");
+                          return;
+                        }
                         setLoteAjusteId(null);
                         setAjusteId(p.id);
                         setAjusteNombre(p.nombre);
                         setAjusteQty("");
                         setAjusteNotas("");
+                        setAjusteSentido("sumar");
                         setSeccion("ajuste");
                       }}
                     >
@@ -539,25 +679,54 @@ export function InventarioClient({
       </Card>
       )}
 
-      {seccion === "ajuste" && canAdjustStock && ajusteId && (
+      {seccion === "ajuste" && canAdjustStock && ajusteId && (() => {
+        const producto = productos.find((p) => p.id === ajusteId);
+        const actual = Number(producto?.stock ?? 0);
+        const unidad = producto?.unidad_base || "unidad";
+        const delta = cantidadConSentido(ajusteSentido, ajusteQty);
+        const despues = delta == null ? null : Math.round((actual + delta) * 1000) / 1000;
+        return (
         <Card className="space-y-3">
           <CardTitle>Ajuste de {ajusteNombre}</CardTitle>
           <p className="text-sm text-stone-500">
-            Stock actual: {Number(productos.find((p) => p.id === ajusteId)?.stock ?? 0)}.
-            Positivo suma y negativo resta.
+            Ahora hay {actual} {unidad}. Elige si vas a sumar o a restar, y escribe la cantidad sin signo.
           </p>
-          <Input
-            type="text"
-            inputMode="decimal"
-            placeholder="Cantidad (+/−)"
-            value={ajusteQty}
-            onChange={(e) => setAjusteQty(e.target.value.replace(",", "."))}
-          />
-          <Input
-            placeholder="Motivo (opcional)"
-            value={ajusteNotas}
-            onChange={(e) => setAjusteNotas(e.target.value)}
-          />
+          <label className="block text-sm font-medium">
+            Qué quieres hacer
+            <select
+              className={`${selectClass} mt-1`}
+              value={ajusteSentido}
+              onChange={(e) => setAjusteSentido(e.target.value as "sumar" | "restar")}
+            >
+              <option value="sumar">Sumar unidades</option>
+              <option value="restar">Restar unidades</option>
+            </select>
+          </label>
+          <label className="block text-sm font-medium">
+            Cantidad
+            <Input
+              className="mt-1"
+              type="text"
+              inputMode="decimal"
+              placeholder="Ej. 2"
+              value={ajusteQty}
+              onChange={(e) => setAjusteQty(e.target.value.replace(",", "."))}
+            />
+          </label>
+          {despues != null && (
+            <p className="text-sm text-stone-700">
+              Después del ajuste quedan {despues} {unidad}.
+            </p>
+          )}
+          <label className="block text-sm font-medium">
+            Motivo
+            <Input
+              className="mt-1"
+              placeholder="Ej. conteo, merma o devolución"
+              value={ajusteNotas}
+              onChange={(e) => setAjusteNotas(e.target.value)}
+            />
+          </label>
           <div className="flex gap-2">
             <Button onClick={() => void aplicarAjuste()}>Aplicar</Button>
             <Button
@@ -571,31 +740,64 @@ export function InventarioClient({
             </Button>
           </div>
         </Card>
-      )}
+        );
+      })()}
 
-      {seccion === "ajuste" && canAdjustStock && loteAjusteId && (
+      {seccion === "ajuste" && canAdjustStock && loteAjusteId && (() => {
+        const lote = lotes.find((item) => item.id === loteAjusteId);
+        const actual = Number(lote?.cantidad_disponible ?? 0);
+        const unidad = lote?.unidad_compra || productos.find((p) => p.id === lote?.insumo_id)?.unidad_base || "unidad";
+        const delta = cantidadConSentido(ajusteSentido, loteAjusteQty);
+        const despues = delta == null ? null : Math.round((actual + delta) * 1000) / 1000;
+        return (
         <Card className="space-y-3">
           <CardTitle>
-            Ajuste del lote {lotes.find((lote) => lote.id === loteAjusteId)?.lote || "sin lote"}
+            Ajuste del lote {lote?.lote || "sin lote"}
           </CardTitle>
           <p className="text-sm text-stone-500">
-            {lotes.find((lote) => lote.id === loteAjusteId)?.productos?.nombre ?? "Insumo"}
+            {lote?.productos?.nombre ?? "Insumo"}
             {" · "}
-            disponibles {lotes.find((lote) => lote.id === loteAjusteId)?.cantidad_disponible ?? 0}.
-            Positivo suma y negativo resta.
+            este lote tiene {actual} {unidad}.
+            {lote?.fecha_vencimiento ? ` Vence ${formatDate(`${lote.fecha_vencimiento}T12:00:00`)}.` : ""}
+            {" "}
+            Elige si vas a sumar o a restar.
           </p>
-          <Input
-            type="number"
-            step="0.001"
-            placeholder="+/− cantidad"
-            value={loteAjusteQty}
-            onChange={(e) => setLoteAjusteQty(e.target.value)}
-          />
-          <Input
-            placeholder="Motivo"
-            value={loteAjusteNotas}
-            onChange={(e) => setLoteAjusteNotas(e.target.value)}
-          />
+          <label className="block text-sm font-medium">
+            Qué quieres hacer
+            <select
+              className={`${selectClass} mt-1`}
+              value={ajusteSentido}
+              onChange={(e) => setAjusteSentido(e.target.value as "sumar" | "restar")}
+            >
+              <option value="sumar">Sumar unidades</option>
+              <option value="restar">Restar unidades</option>
+            </select>
+          </label>
+          <label className="block text-sm font-medium">
+            Cantidad
+            <Input
+              className="mt-1"
+              type="text"
+              inputMode="decimal"
+              placeholder="Ej. 2"
+              value={loteAjusteQty}
+              onChange={(e) => setLoteAjusteQty(e.target.value.replace(",", "."))}
+            />
+          </label>
+          {despues != null && (
+            <p className="text-sm text-stone-700">
+              Después del ajuste este lote queda en {despues} {unidad}.
+            </p>
+          )}
+          <label className="block text-sm font-medium">
+            Motivo
+            <Input
+              className="mt-1"
+              placeholder="Ej. conteo, merma o devolución"
+              value={loteAjusteNotas}
+              onChange={(e) => setLoteAjusteNotas(e.target.value)}
+            />
+          </label>
           <div className="flex gap-2">
             <Button onClick={() => void ajustarLote()}>Aplicar</Button>
             <Button
@@ -609,7 +811,8 @@ export function InventarioClient({
             </Button>
           </div>
         </Card>
-      )}
+        );
+      })()}
 
       {seccion === "minimo" && minId && (
         <Card id="minimo" className="space-y-3">
@@ -668,7 +871,8 @@ export function InventarioClient({
                 </span>
               </div>
               <p className="text-xs text-stone-400">
-                {m.tipo} · {formatDateTime(m.created_at)}
+                {TIPO_MOVIMIENTO[m.tipo] ?? m.tipo} · {formatDateTime(m.created_at)}
+                {nombrePersona(m.profiles) ? ` · ${nombrePersona(m.profiles)}` : ""}
                 {m.notas ? ` · ${m.notas}` : ""}
               </p>
             </li>
